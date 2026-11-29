@@ -1,9 +1,0 @@
-/* 
-  InfoPlist.strings
-  Runner
-
-  Created by CakeAL on 2025/2/22.
-  
-*/
-CFBundleName = "Shell Assistant";
-CFBundleDisplayName = "Shell Assistant";

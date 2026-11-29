@@ -1,47 +1,22 @@
-# Shell Assistant 果壳助手
+# 暗格 Nook
 
-## 简介
+暗格是果壳助手的新版 macOS 工具箱。它可以调整截图、程序坞、访达和启动选项，检查应用架构与签名、提取图标、打开系统目录，并查看磁盘与电池信息。
 
-这是一个 Flutter + Rust 构建的APP，提供了若干 macOS 上的小功能。
+[下载发布版本](https://github.com/CakeAL/shell_assistant/releases) · [迁移方案与验收记录](doc/nsh-migration.md)
 
-![](pic/app.png)
-
-## 功能一览
-
-- 绕过 APP 签名
-- 更改系统截图设置
-- 更改程序坞设置
-- 提取 APP 图标
-- 获取 App 架构
-- 启动选项
-  - 阻止自动开机
-  - 开机 Duang 一声的设置
-- 其他功能
-  - 打开壁纸文件夹
-  - 打开动态壁纸文件夹（可以自行清理）
-  - 打开录音文件夹
-  - 使用iMac和neo的强调色
-- 查看系统/硬盘/电池相关信息
-
-## 下载
-
-[点我跳转到 Release](https://github.com/CakeAL/shell_assistant/releases)
+Native Shell 版本支持 macOS 14 及更新版本，分别提供 Apple 芯片和 Intel 的 DMG。较早的 macOS 可使用 [1.1.0](https://github.com/CakeAL/shell_assistant/releases/tag/v1.1.0)。部分系统调整依赖机型和 macOS 版本，具体条件显示在相应页面。
 
 ## 开发
 
-需要准备 XCode, flutter, rust 环境，\
-并安装 flutter-rust-bridge
+需要 NSH 0.7.2、Rust 和 Xcode 命令行工具。将 NSH 加入 PATH 后，在仓库根目录运行以下命令。[NSH 安装说明](https://nsh.dev/docs/installation)
 
-```bash
-just d
-# or 
-flutter run
+```sh
+nsh run --target macos
+nsh check
+nsh build
+nsh test
 ```
 
-## 构建
+## 打包
 
-```bash
-chmod +x build_releases.sh && ./build_releases.sh
-```
-
-会输出 x86 和 arm 的版本在 `release` 文件夹。
+安装 `create-dmg` 并准备 Rust 的 `aarch64-apple-darwin` 和 `x86_64-apple-darwin` 目标。运行 `./build_releases.sh`，两个 DMG 会输出到 `release/nsh`。可传入 `arm64` 或 `x86_64` 只构建一个版本。默认使用 ad hoc 签名，可用 `NOOK_SIGN_IDENTITY` 指定签名身份。

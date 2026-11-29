@@ -4,7 +4,7 @@
 
 建议采用 **NSH TSX 双栏设置窗口 + 本地 Rust 模块**。先用“系统截图”打通一条完整路径：从系统读出当前值、修改一个字段、预览操作、应用、重新读取。这个切片能同时检验 NSH 控件、Rust 桥和系统设置语义，再按同一方式迁移其余页面。
 
-本次交付是设计稿。以下界面、接口和里程碑均为拟议实现。目标平台为 macOS 桌面。现有 Runner 工程含 10.15 和 11.0 部署设置；NSH 官网当前 v0.7.2 标注 macOS 14+，因此新版计划从 macOS 14 起支持，较早系统继续使用既有 Flutter Release。本机未安装可从 PATH 调用的 nsh，双架构交付能力留到第一个里程碑验证。[NSH 平台与混合模式](https://nsh.dev/)
+以下为原迁移设计。实施结果见文末验收记录。目标平台为 macOS 桌面。现有 Runner 工程含 10.15 和 11.0 部署设置；NSH 官网当前 v0.7.2 标注 macOS 14+，因此新版计划从 macOS 14 起支持，较早系统继续使用既有 Flutter Release。规划时 PATH 中没有 NSH，双架构打包列入首个里程碑。[NSH 平台与混合模式](https://nsh.dev/)
 
 ## 页面怎么排
 
@@ -136,4 +136,18 @@ shell_assistant/
 | 4 · 切换发布入口 | justfile、build_releases.sh 和 .github/workflows/release.yml 改用 NSH；版本从 nsh.json 读取，与 CHANGELOG、Rust 更新检查一致。应用包名为 Nook.app，下载文件分别命名为 Nook-arm64.dmg 和 Nook-x86_64.dmg，沿用发布背景和草稿流程。 | 从干净 checkout 在无 Flutter SDK 的构建环境生成两份 DMG；挂载检查应用名、图标、架构、签名状态与启动，核对 CI 上传路径。 |
 | 5 · 移除 Flutter | 先迁走 macos/ 内图标、发布身份、本地化元数据及必要权限配置，核对旧 rust/src/api/ 的业务及测试均已迁入 ext/，再删除旧 rust/、Runner、lib/、rust_builder/、Flutter 测试目录、pubspec 及锁文件、Flutter 配置、FRB 生成物和依赖。更新 README、忽略规则、开发与测试入口。 | 检索跟踪文件内的 Flutter、Dart、CocoaPods、Cargokit、FRB 引用并核对历史文档例外；再次执行 Rust 与 NSH 的检查、打包、启动。旧版通过 Git 历史和既有 Release 可取回。 |
 
-当前工作树的 `macos/Runner.xcodeproj/project.pbxproj` 有独立修改。执行第 5 阶段前核对差异，将仍有用途的设置迁入新版配置。清理仅针对版本库中的旧实现，本地历史发行包另行管理。
+规划时 `macos/Runner.xcodeproj/project.pbxproj` 有独立修改。执行第 5 阶段前核对差异，将仍有用途的设置迁入新版配置。清理仅针对版本库中的旧实现，本地历史发行包另行管理。
+
+## 实施与验收
+
+迁移实现在仓库根目录。NSH CLI 和 Rust 的 NSH 依赖锁定为 0.7.2，应用名称为暗格（Nook），版本为 1.2.0，标识为 `com.cakeal.shellAssistant`。截图、程序坞和访达使用 Rust 生成的变更计划。预览展示同一组参数，写入逐项检查退出状态、冲突和回读结果。访达刷新由用户在保存后触发。
+
+本机为 Apple M1 Pro，运行 macOS 27.3（26C5047e）。截图保存位置在该版本使用 `location-screenshot`，较早版本继续使用 `location`。保存截图目录时保留独立的屏幕录制目录。实测用 `screencapture -p` 按配置的前缀保存 PNG 与 HEIC 到含空格的目录，测试后的截图偏好与测试前逐键、逐类型一致。当前显示环境生成的 HEIC 为 8 位 sRGB，实际 HDR 动态范围待在 HDR 显示环境验证。
+
+AppKit 真机检查覆盖九个页面、800 × 600 的浅色和深色布局，以及临时应用包的拖放、双架构和隔离标记读回、ICNS 与 iconset 提取。旧应用偏好实际使用 `flutter.mode` 和 `flutter.locale`，启动读取到原有系统主题和简体中文。系统信息读回电池与磁盘信息。菜单栏指示器从 TCC 功能标志域读取已知覆盖，界面保持只读。
+
+已删除版本库中的旧构建工程。图标、发布标识和中英文应用名称已迁入 NSH。原工作树中的 Runner 改动是 CocoaPods 嵌入脚本的空输入和输出列表，随该构建阶段退役。本机的历史构建和发行文件保留在原有位置。
+
+`nsh check`、`nsh build`、`nsh test` 已通过。在不含 Flutter SDK 的 PATH 下，从独立源目录生成 `Nook-arm64.dmg` 和 `Nook-x86_64.dmg`。两份都已挂载核对应用图标、本地化名称、Bundle ID、DMG 背景和 Applications 链接。主程序架构分别为 arm64 和 x86_64，Info.plist 和 Mach-O 的最低版本均为 14.0，ad hoc 签名校验通过。Apple M1 Pro 上分别以原生和 Rosetta 启动。GitHub 工作流保留草稿发布，上传路径为 `release/nsh/*.dmg`。
+
+Intel 真机、macOS 14 真机和 NVRAM 管理员授权取消仍待对应环境验收。访达三项在本机通过应用和撤销测试，访达域与全局域中的三个键均恢复到原值和类型。测试使用延后刷新，访达窗口的显示效果仍待逐项复核。单应用模式在界面标明当前构建的效果尚未验证。
