@@ -1,7 +1,8 @@
 use nsh_core::{JsonValue, prelude::*};
+use serde::Serialize;
 
 mod api;
-use api::{settings, tools};
+use api::{boot, settings, system, tools, updater};
 
 #[native_module("nook-native")]
 fn native(registry: &mut Registry) {
@@ -12,6 +13,10 @@ async fn work<T: Send + 'static>(
     operation: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     blocking(operation).await.map_err(|err| err.to_string())?
+}
+
+fn json(data: impl Serialize) -> Result<JsonValue, String> {
+    serde_json::to_value(data).map_err(|err| err.to_string())
 }
 
 /// Nook's macOS settings and tools.
@@ -44,10 +49,91 @@ impl Mac {
         work(move || settings::refresh(&group)).await
     }
 
+    /// Reads system, storage and battery information.
+    pub async fn system_info() -> Result<JsonValue, String> {
+        work(|| json(system::get_system_info())).await
+    }
+
+    /// Reads old Flutter theme and language from the app's persistent domain.
+    pub async fn legacy_preferences() -> Result<JsonValue, String> {
+        work(|| {
+            let legacy = settings::domain("com.cakeal.shellAssistant")?;
+            json([
+                legacy.get("flutter.mode").and_then(plist::Value::as_string),
+                legacy
+                    .get("flutter.locale")
+                    .and_then(plist::Value::as_string),
+            ])
+        })
+        .await
+    }
+
     /// Opens a native picker for an app bundle or directory.
     pub async fn choose_path(directory: bool) -> Result<Option<String>, String> {
         run_on_main_thread(move || tools::choose_path(directory))
             .await
             .map_err(|err| err.to_string())?
+    }
+
+    /// Inspects the architecture, quarantine attribute and signature of an app.
+    pub async fn inspect_app(path: String) -> Result<JsonValue, String> {
+        work(move || tools::inspect(&path)).await
+    }
+
+    /// Copies the app's ICNS and converts it to an iconset in Downloads.
+    pub async fn extract_icon(path: String) -> Result<JsonValue, String> {
+        work(move || tools::extract_icon(&path)).await
+    }
+
+    /// Reads a known system folder and measures its accessible contents.
+    pub async fn folder_info(id: String) -> Result<JsonValue, String> {
+        work(move || tools::folder_info(&id)).await
+    }
+
+    /// Opens a known system folder in Finder.
+    pub async fn open_folder(id: String) -> Result<(), String> {
+        work(move || tools::open_folder(&id)).await
+    }
+
+    /// Opens System Settings to Privacy & Security.
+    pub async fn open_privacy_settings() -> Result<(), String> {
+        work(tools::privacy_settings).await
+    }
+
+    /// Writes a system or simulated hardware accent color for the current user.
+    pub async fn set_accent_color(number: i32, hardware: bool) -> Result<(), String> {
+        work(move || tools::accent_color(number, hardware)).await
+    }
+
+    /// Reads startup preferences and the automatic startup availability.
+    pub async fn read_boot_options() -> Result<JsonValue, String> {
+        work(boot::read).await
+    }
+
+    /// Requests system administrator authorization for one NVRAM operation.
+    pub async fn apply_boot_option(
+        action: String,
+        expected: Option<u16>,
+        value: Option<u16>,
+    ) -> Result<JsonValue, String> {
+        let byte = |value: Option<u16>| {
+            value
+                .map(u8::try_from)
+                .transpose()
+                .map_err(|err| err.to_string())
+        };
+        let expected = byte(expected)?;
+        let value = byte(value)?;
+        work(move || boot::apply(&action, expected, value)).await
+    }
+
+    /// Reads the current build and reported transparency-indicator override.
+    pub async fn indicator_status() -> Result<JsonValue, String> {
+        work(tools::indicator).await
+    }
+
+    /// Checks the latest stable GitHub Release against the current app version.
+    pub async fn check_update(version: String) -> Result<JsonValue, String> {
+        work(move || json(updater::check_update(&version)?)).await
     }
 }

@@ -1,19 +1,57 @@
-import { effect, Image, mount, signal, Text, untracked, View } from "nsh";
+import { effect, Image, mount, Scroll, signal, Text, untracked, View } from "nsh";
 import { Window, titleBar } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import icon from "./assets/icon.png";
-import { createPreferences } from "./src/pages/preference-model";
+import { AppInspector } from "./src/pages/app-inspector";
+import { ApplicationSettingsPage, createApplicationSettings } from "./src/pages/application-settings";
+import { FoldersPage } from "./src/pages/folders";
+import { createPreferences, type GroupID } from "./src/pages/preference-model";
 import { PreferencesPage } from "./src/pages/preferences";
-import { installTheme } from "./src/ui/theme";
+import { PrivacyPage } from "./src/pages/privacy";
+import { StartupPage } from "./src/pages/startup";
+import { SystemPage } from "./src/pages/system";
+import { NavigationButton } from "./src/ui/controls";
+import { installTheme, layoutMotion } from "./src/ui/theme";
+
+const preferencePages = ["screenshot", "dock", "finder"] as const;
+const systemPages = [...preferencePages, "boot", "privacy"] as const;
+const toolPages = ["apps", "folders"] as const;
+const utilityPages = ["system", "settings"] as const;
+type PageID = (typeof systemPages | typeof toolPages | typeof utilityPages)[number];
+
+function isPreference(page: PageID): page is GroupID {
+  return preferencePages.some(id => id === page);
+}
 
 function App(props: { focus: number }) {
   installTheme();
-  const preferences = createPreferences("screenshot");
+  const current = signal<PageID>("screenshot");
+  const preferences = {
+    screenshot: createPreferences("screenshot"),
+    dock: createPreferences("dock"),
+    finder: createPreferences("finder"),
+  };
+  const settings = createApplicationSettings();
+  void settings.load();
+  void settings.checkUpdate();
+
+  function navigate(page: PageID) {
+    if (current() === page) return;
+    layoutMotion();
+    current.set(page);
+  }
 
   effect(() => {
+    const page = current();
     props.focus;
-    untracked(() => void preferences.load());
+    if (isPreference(page)) untracked(() => void preferences[page].load());
   });
+
+  function Nav(props: { id: PageID }) {
+    return <NavigationButton icon={props.id} label={t(props.id)} selected={current() === props.id}
+      changed={isPreference(props.id) && Object.keys(preferences[props.id].drafts()).length > 0}
+      onPress={() => navigate(props.id)} />;
+  }
 
   return <View class="flex-1 flex-row bg-background">
     <View class="w-[200px] shrink-0 border-r border-border bg-sidebar">
@@ -22,16 +60,34 @@ function App(props: { focus: number }) {
         <Image src={icon} style={{ width: 25, height: 25 }} />
         <Text class="text-base font-semibold text-foreground">{t("brand")}</Text>
       </View>
-      <View class="mx-2.5 h-9 px-2.5 rounded-md justify-center bg-accent">
-        <Text class="text-sm font-semibold text-accent-foreground">{t("screenshot")}</Text>
+      <Scroll class="flex-1 min-h-0" contentClass="px-2.5 pb-3 gap-4">
+        <View class="gap-0.5">
+          <Text class="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">{t("preferences")}</Text>
+          <Each of={systemPages}>{id => <Nav id={id()} />}</Each>
+        </View>
+        <View class="gap-0.5">
+          <Text class="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">{t("tools")}</Text>
+          <Each of={toolPages}>{id => <Nav id={id()} />}</Each>
+        </View>
+      </Scroll>
+      <View class="px-2.5 py-2 border-t border-border">
+        <Each of={utilityPages}>{id => <Nav id={id()} />}</Each>
       </View>
     </View>
     <View class="flex-1 min-w-0 min-h-0">
       <View desktop={{ windowDrag: true }} class="px-5 justify-end pb-2"
         style={{ minHeight: Math.max(titleBar().height + 21, 57), paddingRight: Math.max(titleBar().right, 20) }}>
-        <Text role="header" class="text-2xl font-semibold text-foreground">{t("screenshot")}</Text>
+        <Text role="header" class="text-2xl font-semibold text-foreground">{t(current())}</Text>
       </View>
-      <PreferencesPage group="screenshot" model={preferences} />
+      <Each of={preferencePages}>{id =>
+        <If when={current() === id()}><PreferencesPage group={id()} model={preferences[id()]} /></If>
+      }</Each>
+      <If when={current() === "boot"}><StartupPage focus={props.focus} /></If>
+      <If when={current() === "privacy"}><PrivacyPage /></If>
+      <If when={current() === "apps"}><AppInspector /></If>
+      <If when={current() === "folders"}><FoldersPage /></If>
+      <If when={current() === "system"}><SystemPage /></If>
+      <If when={current() === "settings"}><ApplicationSettingsPage settings={settings} /></If>
     </View>
   </View>;
 }

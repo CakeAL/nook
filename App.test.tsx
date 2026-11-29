@@ -10,6 +10,8 @@ test("previews and applies a screenshot draft without writing user preferences",
   let applied = false;
   const app = await open("./App.tsx", { width: 800, height: 600, platform: "macos", modules: {
     [native]: {
+      "Mac.legacyPreferences": ["system", "en"],
+      "Mac.checkUpdate": null,
       "Mac.readSettings": async () => fields,
       "Mac.previewChanges": async (_group: string, edits: unknown) => {
         expect(edits).toEqual([{ id: "cursor", value: true, expected: null, original: null }]);
@@ -27,6 +29,8 @@ test("previews and applies a screenshot draft without writing user preferences",
   await app.waitFor("id:pref-cursor");
   await app.press("id:pref-cursor");
   await app.waitFor("id:apply-changes");
+  await app.press("id:nav-dock");
+  await app.press("id:nav-screenshot");
   await app.press("id:preview-changes");
   await app.waitFor("text:com.apple.screencapture / showsCursor");
   expect(applied).toBe(false);

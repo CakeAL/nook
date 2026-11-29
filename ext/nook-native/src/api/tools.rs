@@ -1,6 +1,210 @@
-use std::process::Command;
+use std::{
+    fs::{self, OpenOptions},
+    io,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
-use super::util::checked;
+use plist::Value;
+use serde_json::{Value as Json, json};
+use walkdir::WalkDir;
+
+use super::{entity::Architecture, util::checked};
+
+fn app_bundle(path: &str) -> Result<PathBuf, String> {
+    let path = Path::new(path);
+    if !path.is_absolute() || path.extension().is_none_or(|ext| ext != "app") || !path.is_dir() {
+        return Err("Choose a macOS .app bundle".into());
+    }
+    path.canonicalize().map_err(|err| err.to_string())
+}
+
+fn bundle_value(bundle: &Path, key: &str) -> Result<String, String> {
+    let plist =
+        Value::from_file(bundle.join("Contents/Info.plist")).map_err(|err| err.to_string())?;
+    let value = plist
+        .as_dictionary()
+        .and_then(|dict| dict.get(key))
+        .and_then(Value::as_string)
+        .filter(|value| {
+            !value.is_empty()
+                && Path::new(value)
+                    .file_name()
+                    .is_some_and(|name| name == *value)
+        })
+        .ok_or_else(|| format!("Missing or invalid {key}"))?;
+    Ok(value.to_owned())
+}
+
+pub(crate) fn inspect(path: &str) -> Result<Json, String> {
+    let bundle = app_bundle(path)?;
+    let executable = bundle
+        .join("Contents/MacOS")
+        .join(bundle_value(&bundle, "CFBundleExecutable")?);
+    if !executable.is_file() {
+        return Err("The bundle executable is missing".into());
+    }
+
+    let info = checked(Command::new("/usr/bin/file").arg("-b").arg(executable))?;
+    let info = String::from_utf8_lossy(&info);
+    let architectures = [
+        ("arm64", Architecture::Arm64, "arm64"),
+        ("x86_64", Architecture::X86_64, "x86_64"),
+        ("PowerPC", Architecture::PowerPC, "PowerPC"),
+    ]
+    .into_iter()
+    .filter_map(|(needle, _, label)| info.contains(needle).then_some(label))
+    .collect::<Vec<_>>();
+
+    let attrs = checked(Command::new("/usr/bin/xattr").arg(&bundle))?;
+    let quarantined = String::from_utf8_lossy(&attrs)
+        .lines()
+        .any(|line| line == "com.apple.quarantine");
+    let signature = Command::new("/usr/bin/codesign")
+        .args(["-dv", "--verbose=2"])
+        .arg(&bundle)
+        .output()
+        .map_err(|err| err.to_string())?;
+    let signing_details = String::from_utf8_lossy(&signature.stderr).trim().to_owned();
+    let name = bundle.file_name().unwrap_or_default().to_string_lossy();
+    Ok(json!({
+        "path": bundle,
+        "name": name,
+        "architectures": architectures,
+        "quarantined": quarantined,
+        "signingDetails": signing_details,
+    }))
+}
+
+fn home() -> Result<PathBuf, String> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| "Home directory unavailable".into())
+}
+
+pub(crate) fn extract_icon(path: &str) -> Result<Json, String> {
+    let bundle = app_bundle(path)?;
+    let icon = bundle_value(&bundle, "CFBundleIconFile")?;
+    let resources = bundle.join("Contents/Resources");
+    let icon = resources.join(if icon.ends_with(".icns") {
+        icon
+    } else {
+        format!("{icon}.icns")
+    });
+    let name = bundle
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .ok_or("Invalid app name")?;
+    let downloads = home()?.join("Downloads");
+    let icns = downloads.join(format!("{name}.icns"));
+    let iconset = downloads.join(format!("{name}.iconset"));
+    if icns.exists() || iconset.exists() {
+        return Err(format!(
+            "{name}.icns or {name}.iconset already exists in Downloads"
+        ));
+    }
+    let mut source = fs::File::open(&icon).map_err(|err| format!("{}: {err}", icon.display()))?;
+    let temporary = tempfile::tempdir_in(&downloads).map_err(|err| err.to_string())?;
+    let converted = temporary.path().join("output.iconset");
+    checked(
+        Command::new("/usr/bin/iconutil")
+            .args(["--convert", "iconset", "--output"])
+            .arg(&converted)
+            .arg(&icon),
+    )?;
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&icns)
+        .map_err(|err| err.to_string())?;
+    let mut owns_iconset = false;
+    let result = (|| -> io::Result<()> {
+        io::copy(&mut source, &mut output)?;
+        fs::create_dir(&iconset)?;
+        owns_iconset = true;
+        for entry in fs::read_dir(converted)? {
+            let entry = entry?;
+            fs::copy(entry.path(), iconset.join(entry.file_name()))?;
+        }
+        Ok(())
+    })();
+    if let Err(err) = result {
+        let _ = fs::remove_file(&icns);
+        if owns_iconset {
+            let _ = fs::remove_dir_all(&iconset);
+        }
+        return Err(err.to_string());
+    }
+    Ok(json!({ "icns": icns, "iconset": iconset }))
+}
+
+fn folder(id: &str) -> Result<PathBuf, String> {
+    match id {
+        "wallpapers" => Ok("/System/Library/Desktop Pictures".into()),
+        "dynamic" => Ok("/Library/Application Support/com.apple.idleassetsd/Customer".into()),
+        "recordings" => {
+            Ok(home()?
+                .join("Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings"))
+        }
+        _ => Err("Unknown folder".into()),
+    }
+}
+
+pub(crate) fn folder_info(id: &str) -> Result<Json, String> {
+    let path = folder(id)?;
+    if !path.try_exists().map_err(|err| err.to_string())? {
+        return Ok(json!({ "path": path, "bytes": null, "complete": false }));
+    }
+    let mut bytes = 0u64;
+    let mut complete = true;
+    for entry in WalkDir::new(&path) {
+        match entry.and_then(|entry| entry.metadata()) {
+            Ok(metadata) if metadata.is_file() => bytes = bytes.saturating_add(metadata.len()),
+            Ok(_) => {}
+            Err(_) => complete = false,
+        }
+    }
+    Ok(json!({ "path": path, "bytes": bytes, "complete": complete }))
+}
+
+pub(crate) fn open_folder(id: &str) -> Result<(), String> {
+    checked(Command::new("/usr/bin/open").arg(folder(id)?)).map(drop)
+}
+
+pub(crate) fn privacy_settings() -> Result<(), String> {
+    checked(
+        Command::new("/usr/bin/open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy"),
+    )
+    .map(drop)
+}
+
+pub(crate) fn accent_color(number: i32, hardware: bool) -> Result<(), String> {
+    fn write(key: &str, flag: &str, value: &str) -> Result<(), String> {
+        checked(Command::new("/usr/bin/defaults").args(["write", "-g", key, flag, value])).map(drop)
+    }
+    fn delete(key: &str) -> Result<(), String> {
+        if super::settings::domain("NSGlobalDomain")?.contains_key(key) {
+            checked(Command::new("/usr/bin/defaults").args(["delete", "-g", key]))?;
+        }
+        Ok(())
+    }
+    if hardware && (3..=17).contains(&number) {
+        delete("AppleAccentColor")?;
+        write(
+            "NSColorSimulatedHardwareEnclosureNumber",
+            "-int",
+            &number.to_string(),
+        )?;
+        write("NSColorSimulateHardwareAccent", "-bool", "true")
+    } else if !hardware && (-2..=6).contains(&number) {
+        write("AppleAccentColor", "-int", &number.to_string())?;
+        delete("NSColorSimulateHardwareAccent")?;
+        delete("NSColorSimulatedHardwareEnclosureNumber")
+    } else {
+        Err("Unknown accent color".into())
+    }
+}
 
 pub(crate) fn macos_major() -> Result<u32, String> {
     let version = checked(Command::new("/usr/bin/sw_vers").arg("-productVersion"))?;
@@ -10,6 +214,39 @@ pub(crate) fn macos_major() -> Result<u32, String> {
         .next()
         .and_then(|major| major.parse().ok())
         .ok_or_else(|| "Unknown macOS version".into())
+}
+
+pub(crate) fn system_version() -> Result<Json, String> {
+    let version = checked(Command::new("/usr/bin/sw_vers").arg("-productVersion"))?;
+    let build = checked(Command::new("/usr/bin/sw_vers").arg("-buildVersion"))?;
+    Ok(json!({
+        "version": String::from_utf8_lossy(&version).trim(),
+        "build": String::from_utf8_lossy(&build).trim(),
+    }))
+}
+
+pub(crate) fn indicator() -> Result<Json, String> {
+    let file = "/Library/Preferences/FeatureFlags/Domain/TCC.plist";
+    let override_state = match fs::File::open(file) {
+        Ok(file) => {
+            let values = Value::from_reader(file).map_err(|err| err.to_string())?;
+            values
+                .as_dictionary()
+                .and_then(|values| values.get("AX_TRANSPARENCY_INDICATOR"))
+                .map(|value| {
+                    value
+                        .as_dictionary()
+                        .and_then(|flag| flag.get("Enabled"))
+                        .and_then(Value::as_boolean)
+                        .map(|enabled| if enabled { "shown" } else { "hidden" })
+                        .unwrap_or("unknown")
+                })
+                .unwrap_or("system")
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => "system",
+        Err(_) => "unknown",
+    };
+    Ok(json!({ "system": system_version()?, "overrideState": override_state }))
 }
 
 #[cfg(target_os = "macos")]
