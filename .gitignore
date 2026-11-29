@@ -6,9 +6,3 @@
 /.nsh/
 target/
 /release/
-
-# Generated files from older local builds.
-/.flutter-plugins*
-/macos/Flutter/ephemeral/
-/macos/**/xcuserdata/
-/rust_builder/pubspec.lock
