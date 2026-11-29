@@ -89,9 +89,36 @@
 
 这些选项按当前用户读写。先验证新窗口或下次启动是否生效，需要重启访达或 Dock 时告知用户、允许稍后刷新。同一批只刷新一次。“撤销此次更改”恢复原值及类型；“恢复系统默认”仅删除所选键。缺键和显式 false 要能往返区分。
 
+## 目标工程结构
+
+仓库根目录就是 NSH 应用根目录。以锁定版本的 `nsh init shell-assistant --template mixed` 生成的工程为基准，保留默认入口、模块注册和构建约定。下图标出迁移涉及的位置；其中 `pages/` 和 `ui/` 是果壳助手在 `src/` 内的分工。[NSH 工程结构](https://nsh.dev/docs/project-structure/) · [本地 Rust 扩展](https://nsh.dev/docs/nshm/#an-apps-own-rust-ext)
+
+```text
+shell_assistant/
+├── App.tsx                      挂载主窗口和导航
+├── App.test.tsx                 NSH 入口交互测试
+├── nsh.json                     应用标识、版本、本地模块依赖
+├── nsh.lock                     NSH 依赖锁文件
+├── tsconfig.json
+├── src/
+│   ├── pages/                   各功能页的 TSX
+│   └── ui/                      复用的 NSH 控件与样式
+├── ext/
+│   └── shell-assistant-native/
+│       ├── Cargo.toml           后端依赖和匹配 CLI 的 NSH 依赖
+│       └── src/
+│           ├── lib.rs           注册向 TSX 导出的模块
+│           └── api/             迁入现有 Rust 业务模块及其测试
+├── locales/                     承接现有 ARB 的中英文翻译
+├── assets/                      应用图标等随包资源
+├── doc/                         仓库设计文档
+└── .nsh/                        CLI 生成的类型和构建产物，加入忽略规则
+```
+
+在 `nsh.json` 的 `dependencies` 中将 `shell-assistant-native` 的 `path` 设为 `ext/shell-assistant-native`。crate 的 `#[native_module("shell-assistant-native")]` 和 TSX 的导入使用同一名称。原 `rust/src/api/` 的业务代码随功能逐步迁入该 crate；旧 Flutter 工程退役时一并清理根目录的 `rust/`。开发、检查、测试和打包均从仓库根目录运行 NSH CLI，单独验证后端可执行 `cargo test --manifest-path ext/shell-assistant-native/Cargo.toml`。
+
 ## TSX 和 Rust 的分工
 
-- 根目录沿用 mixed 模板布局，`App.tsx` 负责 Window、路由和主题，`src/pages/` 管页面，`src/ui/` 管 NSH 控件，`src/i18n/` 承接现有 ARB 文案。Rust 保留在 `rust/`，增加可被依赖的 rlib；薄适配 crate 放在 `ext/shell-assistant-native/`，通过 Cargo path 引用核心，并在 `nsh.json` 的 dependencies 注册。TSX 从该模块导入，类型以 `nsh check` 生成的声明为准。[NSH 原生模块](https://nsh.dev/docs/nshm)
 - 保留 `entity.rs` 的系统、磁盘、电池和架构表示，复用 `command.rs`、`read_value.rs`、`util.rs` 和 `updater.rs` 的领域逻辑。适配层将集合、错误和后台任务转换为 TSX 支持的类型。更新检查从 FRB 回调改为返回可选版本信息；目录扫描、网络和系统进程在工作线程执行，过时的响应不得覆盖新选项。
 - 设置接口建议按意图提供 `readSettings(group)`、`previewChanges(edits)`、`applyChanges(edits)`、`resetSettings(ids)`，应用检查与文件工具另列方法。这些是项目拟定义的接口。Rust 定义有限的设置 ID、值类型、单位、作用域、可用条件和刷新策略；TSX 只持有选择与草稿。预览和执行共用同一份变更计划。
 - 替换截图的整数键映射和 Dock 的位置布尔数组。当前实现会忽略若干命令退出码，且截图路径作为独立 argv 时又包了一层引号。普通偏好可先沿用绝对路径的 defaults + 分离的参数，字符串传原值；存在缺失、非法类型、权限错误时分别返回。特权操作交给受限的系统授权适配层，界面只提交具名动作；淘汰跨桥传密码的旧接口。
@@ -101,10 +128,10 @@
 
 | 阶段 | 实施内容 | 完成判据 |
 | --- | --- | --- |
-| 1 · 工程与打包试跑 | 在独立目录生成 mixed 模板并移入仓库，固定 CLI 与 crates 的匹配版本；带入应用 ID、图标和版本。先做一个读取系统版本的 TSX 窗口。 | 通过 nsh check/build/test，在 macOS 启动；分别检查 arm64、x86_64 可执行文件的架构与最低系统，记录能实际启动验证的机器。 |
+| 1 · 工程与打包试跑 | 用临时目录生成 mixed 模板，将入口、清单和 ext/ 放在仓库根目录，固定 CLI 与 crates 的匹配版本；带入应用 ID、图标和版本。先做一个读取系统版本的 TSX 窗口。 | 通过 nsh check/build/test，在 macOS 启动；分别检查 arm64、x86_64 可执行文件的架构与最低系统，记录能实际启动验证的机器。 |
 | 2 · 完整设置页 | 做截图页、设置读取与草稿、预览、应用及恢复。用临时偏好域验证缺键和部分失败。 | 真机使用含空格的目录，实际截图成功，恢复后配置与初始状态一致；浅深色、键盘和窗口最小尺寸可用。 |
 | 3 · 功能对齐与扩展 | 按上表迁入剩余页面、主题/语言、更新与新增候选；单独验证权限取消和版本限制。 | 对照每页验收动作，记录构建号；用旧版偏好做一次就地升级。未验证的实验项在界面说明状态。 |
 | 4 · 切换发布入口 | justfile、build_releases.sh 和 .github/workflows/release.yml 改用 NSH；版本从 nsh.json 读取，与 CHANGELOG、Rust 更新检查一致。保留 ARM/Intel DMG 文件名、背景和草稿发布流程。 | 从干净 checkout 在无 Flutter SDK 的构建环境生成两份 DMG；挂载检查应用名、图标、架构、签名状态与启动，核对 CI 上传路径。 |
-| 5 · 移除 Flutter | 先迁走 macos/ 内图标、发布身份、本地化元数据及必要权限配置，再删除旧 Runner、lib/、rust_builder/、Flutter 测试目录、pubspec 及锁文件、Flutter 配置、FRB 生成物和依赖。更新 README、忽略规则、开发与测试入口。 | 检索跟踪文件内的 Flutter、Dart、CocoaPods、Cargokit、FRB 引用并核对历史文档例外；再次执行 Rust 与 NSH 的检查、打包、启动。旧版通过 Git 历史和既有 Release 可取回。 |
+| 5 · 移除 Flutter | 先迁走 macos/ 内图标、发布身份、本地化元数据及必要权限配置，核对旧 rust/src/api/ 的业务及测试均已迁入 ext/，再删除旧 rust/、Runner、lib/、rust_builder/、Flutter 测试目录、pubspec 及锁文件、Flutter 配置、FRB 生成物和依赖。更新 README、忽略规则、开发与测试入口。 | 检索跟踪文件内的 Flutter、Dart、CocoaPods、Cargokit、FRB 引用并核对历史文档例外；再次执行 Rust 与 NSH 的检查、打包、启动。旧版通过 Git 历史和既有 Release 可取回。 |
 
 当前工作树的 `macos/Runner.xcodeproj/project.pbxproj` 有独立修改。执行第 5 阶段前核对差异，将仍有用途的设置迁入新版配置。清理仅针对版本库中的旧实现，本地历史发行包另行管理。
