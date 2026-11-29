@@ -1,4 +1,6 @@
-# 果壳助手迁移到 Native Shell
+# 微调台（TrimDesk）· Native Shell 迁移方案
+
+新版中文名为 **微调台**，英文名为 **TrimDesk**。“微调”呼应截图、程序坞与访达里可以逐项调整的细节，“台”也给应用检查、图标提取等工具留出了位置。中文窗口标题和访达显示名用“微调台”，英文用“TrimDesk”。从旧版果壳助手升级时沿用原 Bundle ID 和更新渠道。
 
 建议采用 **NSH TSX 双栏设置窗口 + 本地 Rust 模块**。先用“系统截图”打通一条完整路径：从系统读出当前值、修改一个字段、预览操作、应用、重新读取。这个切片能同时检验 NSH 控件、Rust 桥和系统设置语义，再按同一方式迁移其余页面。
 
@@ -11,7 +13,7 @@
 ### A · 设置侧栏（推荐）
 
 ```text
-果壳助手             │ 系统截图
+微调台               │ 系统截图
 系统偏好             │ 保存
   系统截图     ●     │   保存位置    ~/Pictures/Captures    [选择…]
   程序坞             │   文件名前缀  截图
@@ -30,7 +32,7 @@
 ### B · 按任务进入的工具箱
 
 ```text
-果壳助手                         [搜索工具或设置…]
+微调台                           [搜索工具或设置…]
 调整 Mac                         处理应用
 [系统截图] [程序坞] [访达]       [查看架构] [提取图标]
 [启动选项] [菜单栏与隐私]        [查看应用隔离状态]
@@ -91,7 +93,7 @@
 
 ## 目标工程结构
 
-仓库根目录就是 NSH 应用根目录。以锁定版本的 `nsh init shell-assistant --template mixed` 生成的工程为基准，保留默认入口、模块注册和构建约定。下图标出迁移涉及的位置；其中 `pages/` 和 `ui/` 是果壳助手在 `src/` 内的分工。[NSH 工程结构](https://nsh.dev/docs/project-structure/) · [本地 Rust 扩展](https://nsh.dev/docs/nshm/#an-apps-own-rust-ext)
+仓库根目录就是 NSH 应用根目录。以锁定版本的 `nsh init trimdesk --template mixed` 生成的工程为基准，保留默认入口、模块注册和构建约定。下图标出迁移涉及的位置；其中 `pages/` 和 `ui/` 是微调台在 `src/` 内的分工。[NSH 工程结构](https://nsh.dev/docs/project-structure/) · [本地 Rust 扩展](https://nsh.dev/docs/nshm/#an-apps-own-rust-ext)
 
 ```text
 shell_assistant/
@@ -104,7 +106,7 @@ shell_assistant/
 │   ├── pages/                   各功能页的 TSX
 │   └── ui/                      复用的 NSH 控件与样式
 ├── ext/
-│   └── shell-assistant-native/
+│   └── trimdesk-native/
 │       ├── Cargo.toml           后端依赖和匹配 CLI 的 NSH 依赖
 │       └── src/
 │           ├── lib.rs           注册向 TSX 导出的模块
@@ -115,7 +117,7 @@ shell_assistant/
 └── .nsh/                        CLI 生成的类型和构建产物，加入忽略规则
 ```
 
-在 `nsh.json` 的 `dependencies` 中将 `shell-assistant-native` 的 `path` 设为 `ext/shell-assistant-native`。crate 的 `#[native_module("shell-assistant-native")]` 和 TSX 的导入使用同一名称。原 `rust/src/api/` 的业务代码随功能逐步迁入该 crate；旧 Flutter 工程退役时一并清理根目录的 `rust/`。开发、检查、测试和打包均从仓库根目录运行 NSH CLI，单独验证后端可执行 `cargo test --manifest-path ext/shell-assistant-native/Cargo.toml`。
+在 `nsh.json` 的 `dependencies` 中将 `trimdesk-native` 的 `path` 设为 `ext/trimdesk-native`。crate 的 `#[native_module("trimdesk-native")]` 和 TSX 的导入使用同一名称。原 `rust/src/api/` 的业务代码随功能逐步迁入该 crate；旧 Flutter 工程退役时一并清理根目录的 `rust/`。开发、检查、测试和打包均从仓库根目录运行 NSH CLI，单独验证后端可执行 `cargo test --manifest-path ext/trimdesk-native/Cargo.toml`。
 
 ## TSX 和 Rust 的分工
 
@@ -131,7 +133,7 @@ shell_assistant/
 | 1 · 工程与打包试跑 | 用临时目录生成 mixed 模板，将入口、清单和 ext/ 放在仓库根目录，固定 CLI 与 crates 的匹配版本；带入应用 ID、图标和版本。先做一个读取系统版本的 TSX 窗口。 | 通过 nsh check/build/test，在 macOS 启动；分别检查 arm64、x86_64 可执行文件的架构与最低系统，记录能实际启动验证的机器。 |
 | 2 · 完整设置页 | 做截图页、设置读取与草稿、预览、应用及恢复。用临时偏好域验证缺键和部分失败。 | 真机使用含空格的目录，实际截图成功，恢复后配置与初始状态一致；浅深色、键盘和窗口最小尺寸可用。 |
 | 3 · 功能对齐与扩展 | 按上表迁入剩余页面、主题/语言、更新与新增候选；单独验证权限取消和版本限制。 | 对照每页验收动作，记录构建号；用旧版偏好做一次就地升级。未验证的实验项在界面说明状态。 |
-| 4 · 切换发布入口 | justfile、build_releases.sh 和 .github/workflows/release.yml 改用 NSH；版本从 nsh.json 读取，与 CHANGELOG、Rust 更新检查一致。保留 ARM/Intel DMG 文件名、背景和草稿发布流程。 | 从干净 checkout 在无 Flutter SDK 的构建环境生成两份 DMG；挂载检查应用名、图标、架构、签名状态与启动，核对 CI 上传路径。 |
+| 4 · 切换发布入口 | justfile、build_releases.sh 和 .github/workflows/release.yml 改用 NSH；版本从 nsh.json 读取，与 CHANGELOG、Rust 更新检查一致。应用包名为 TrimDesk.app，下载文件分别命名为 TrimDesk-arm64.dmg 和 TrimDesk-x86_64.dmg，沿用发布背景和草稿流程。 | 从干净 checkout 在无 Flutter SDK 的构建环境生成两份 DMG；挂载检查应用名、图标、架构、签名状态与启动，核对 CI 上传路径。 |
 | 5 · 移除 Flutter | 先迁走 macos/ 内图标、发布身份、本地化元数据及必要权限配置，核对旧 rust/src/api/ 的业务及测试均已迁入 ext/，再删除旧 rust/、Runner、lib/、rust_builder/、Flutter 测试目录、pubspec 及锁文件、Flutter 配置、FRB 生成物和依赖。更新 README、忽略规则、开发与测试入口。 | 检索跟踪文件内的 Flutter、Dart、CocoaPods、Cargokit、FRB 引用并核对历史文档例外；再次执行 Rust 与 NSH 的检查、打包、启动。旧版通过 Git 历史和既有 Release 可取回。 |
 
 当前工作树的 `macos/Runner.xcodeproj/project.pbxproj` 有独立修改。执行第 5 阶段前核对差异，将仍有用途的设置迁入新版配置。清理仅针对版本库中的旧实现，本地历史发行包另行管理。
