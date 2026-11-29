@@ -1,40 +1,58 @@
 #!/bin/bash
+set -euo pipefail
 
-# 定义函数：修改 Xcode 项目配置
-function modify_xcode_arch {
-  local arch=$1
+cd "$(dirname "$0")"
+nsh_cli=${NSH_BIN:-nsh}
+if ! command -v "$nsh_cli" >/dev/null && [[ -z ${NSH_BIN:-} ]]; then
+  nsh_cli="$HOME/.nsh/bin/nsh"
+fi
+if [[ $("$nsh_cli" --version) != "nsh 0.7.2 ("* ]]; then
+  echo "Nook requires NSH 0.7.2." >&2
+  exit 1
+fi
 
-  echo "Modifying Xcode project to build for $arch..."
+export MACOSX_DEPLOYMENT_TARGET=14.0
+output="${NOOK_RELEASE_DIR:-release/nsh}"
+mkdir -p "$output"
+output="$(cd "$output" && pwd)"
+stage="$(mktemp -d "$output/.build.XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
 
-  # 使用 sed 修改 Xcode 项目配置
-  sed -i '' "s/ARCHS = .*/ARCHS = $arch;/" macos/Runner.xcodeproj/project.pbxproj
+build() {
+  local arch="$1" app executable
+  local -a signing=()
+  if [[ -n ${NOOK_SIGN_IDENTITY:-} ]]; then
+    signing=(--sign "$NOOK_SIGN_IDENTITY")
+  fi
+
+  "$nsh_cli" package --target macos --arch "$arch" --out "$stage/$arch" ${signing[@]+"${signing[@]}"}
+  app="$stage/$arch/Nook.app"
+  executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
+  [[ "$(lipo -archs "$app/Contents/MacOS/$executable")" == "$arch" ]]
+  codesign --verify --deep --strict "$app"
+
+  create-dmg \
+    --volname "Nook" \
+    --background "pic/bg.svg" \
+    --window-pos 400 200 \
+    --window-size 660 400 \
+    --icon-size 100 \
+    --icon "Nook.app" 160 185 \
+    --hide-extension "Nook.app" \
+    --app-drop-link 500 185 \
+    "$stage/Nook-$arch.dmg" \
+    "$stage/$arch"
+  mv -f "$stage/Nook-$arch.dmg" "$output/Nook-$arch.dmg"
 }
 
-# 定义函数：恢复 Xcode 项目配置
-function restore_xcode_arch {
-  echo "Restoring Xcode project to default settings..."
+if [[ $# -eq 0 ]]; then
+  set -- arm64 x86_64
+fi
+for arch in "$@"; do
+  case "$arch" in
+    arm64|x86_64) build "$arch" ;;
+    *) echo "Unsupported macOS architecture: $arch" >&2; exit 1 ;;
+  esac
+done
 
-  # 恢复 ARCHS 和 EXCLUDED_ARCHS 为默认值
-  sed -i '' "s/ARCHS = .*/ARCHS = arm64;/" macos/Runner.xcodeproj/project.pbxproj
-}
-
-rm -rf release
-
-mkdir -p release/arm
-mkdir -p release/x86
-mkdir -p release/dmgs
-
-# 构建 x86_64 版本
-modify_xcode_arch "x86_64"
-flutter build macos --release
-cp -R build/macos/Build/Products/Release/Shell\ Assistant.app release/x86/Shell\ Assistant.app
-
-# 构建 arm64 版本
-modify_xcode_arch "arm64"
-flutter build macos --release
-cp -R build/macos/Build/Products/Release/Shell\ Assistant.app release/arm/Shell\ Assistant.app
-
-# 恢复 Xcode 项目配置
-restore_xcode_arch
-
-echo "Build completed. Apps are in the 'release' directory."
+echo "Disk images are in $output"

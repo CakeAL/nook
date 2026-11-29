@@ -1,100 +1,90 @@
-name: "release"
+name: release
 
 on:
   push:
     tags:
       - v*
 
+permissions:
+  contents: read
+
 jobs:
   changelog:
     runs-on: ubuntu-latest
     outputs:
       changes: ${{ steps.changelog_reader.outputs.changes }}
-      version: ${{ steps.get_version.outputs.VERSION }}
     steps:
       - uses: actions/checkout@v4
-      - name: Get Version number
+      - name: Read release version
         id: get_version
         run: |
-          VERSION=$(yq eval -r '.version' pubspec.yaml)
-          echo $VERSION
-          echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
-      - name: Changelog Reader
+          version=$(jq -er '.version' nsh.json)
+          test "$GITHUB_REF_NAME" = "v$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Read changelog
         id: changelog_reader
         uses: mindsers/changelog-reader-action@v2
         with:
-          path: "CHANGELOG.md"
-          version: ${{ steps.get_version.outputs.VERSION }}
+          path: CHANGELOG.md
+          version: ${{ steps.get_version.outputs.version }}
+
   build:
-    name: Build releases
+    name: Build ${{ matrix.arch }} DMG
     runs-on: macos-26
     needs: changelog
+    strategy:
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+          - arch: x86_64
+            target: x86_64-apple-darwin
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: 3.x
-      - name: Install Dependencies
-        run: flutter pub get
-      - name: Install create-dmg
-        run: brew install create-dmg
-      - name: Enable macOS Support
-        run: flutter config --enable-macos-desktop
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable
-          target: x86_64-apple-darwin, aarch64-apple-darwin
-      - name: Build releases
-        run: chmod +x build_releases.sh && ./build_releases.sh
-      - name: Package arm64 as DMG
+          targets: ${{ matrix.target }}
+      - name: Install NSH 0.7.2
         run: |
-          create-dmg \
-            --volname "Shell Assistant" \
-            --background "pic/bg.svg" \
-            --window-pos 400 200 \
-            --window-size 660 400 \
-            --icon-size 100 \
-            --icon "Shell Assistant.app" 160 185 \
-            --hide-extension "Shell Assistant.app" \
-            --app-drop-link 500 185 \
-            "release/dmgs/Shell Assistant-arm64.dmg" \
-            "release/arm/Shell Assistant.app"
-      - name: Package x86_64 as DMG
-        run: |
-          create-dmg \
-            --volname "Shell Assistant" \
-            --background "pic/bg.svg" \
-            --window-pos 400 200 \
-            --window-size 660 400 \
-            --icon-size 100 \
-            --icon "Shell Assistant.app" 160 185 \
-            --hide-extension "Shell Assistant.app" \
-            --app-drop-link 500 185 \
-            "release/dmgs/Shell Assistant-x86_64.dmg" \
-            "release/x86/Shell Assistant.app"
-      - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+          set -euo pipefail
+          destination="$RUNNER_TEMP/nsh"
+          archive="nsh-macos-$(uname -m).tar.gz"
+          url="https://github.com/longbridge/nsh/releases/download/v0.7.2"
+          mkdir -p "$destination"
+          cd "$destination"
+          curl --fail --silent --show-error --location --remote-name "$url/$archive"
+          curl --fail --silent --show-error --location --remote-name "$url/$archive.sha256"
+          shasum --algorithm 256 --check "$archive.sha256"
+          tar -xzf "$archive"
+          cli=$(find "$destination" -type f -path '*/bin/nsh' -print -quit)
+          test -n "$cli"
+          dirname "$cli" >> "$GITHUB_PATH"
+      - name: Install create-dmg
+        run: brew install create-dmg
+      - name: Build and package
+        run: ./build_releases.sh ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
         with:
-          name: macOS-dmgs
-          path: release/dmgs
+          name: macOS-${{ matrix.arch }}-dmg
+          path: release/nsh/*.dmg
+          if-no-files-found: error
+
   release:
-    name: Create Release
+    name: Draft release
     needs: [changelog, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Download macOS DMG
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: macOS-dmgs
+          pattern: macOS-*-dmg
+          merge-multiple: true
           path: dmgs
-      - name: Publish Release
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
           body: ${{ needs.changelog.outputs.changes }}
-          token: ${{ secrets.GITHUB_TOKEN }}
           files: dmgs/*.dmg
+          fail_on_unmatched_files: true
           draft: true

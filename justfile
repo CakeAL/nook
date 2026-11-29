@@ -1,26 +1,25 @@
-default: 
+nsh := env("NSH_BIN", "nsh")
+
+default:
     @just --list
 
 alias b := build
 alias d := dev
 
-build: 
-    flutter build macos --release
+dev:
+    {{nsh}} run --target macos
 
-dev: 
-    flutter run -d macos
+check:
+    {{nsh}} check
 
-build-all: 
-    
+test:
+    {{nsh}} test
 
-clippy: 
-    cd rust && cargo clippy
+build:
+    {{nsh}} package --target macos
 
-clean: 
-    cd rust && cargo clean && cd .. && flutter clean
+build-all:
+    ./build_releases.sh
 
-watch: 
-    flutter_rust_bridge_codegen generate --watch
-
-get: 
-    flutter pub get
+clippy:
+    cargo clippy --manifest-path ext/nook-native/Cargo.toml --all-targets
