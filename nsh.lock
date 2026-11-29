@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "nook-native",
+      "version": "0.1.0",
+      "path": "ext/nook-native",
+      "module": "nook-native"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "name": "Nook",
+  "id": "com.cakeal.shellAssistant",
+  "version": "1.2.0",
+  "build": 1,
+  "dependencies": {
+    "nook-native": {
+      "path": "ext/nook-native"
+    }
+  },
+  "icon": "assets/icon.png",
+  "capabilities": {
+    "openUrl": {
+      "schemes": [
+        "https"
+      ]
+    },
+    "application": true,
+    "windows": {
+      "kinds": [
+        "normal"
+      ],
+      "levels": [
+        "normal"
+      ],
+      "max": 1
+    }
+  },
+  "nsh": "=0.7.2",
+  "macos": {
+    "infoPlist": {
+      "LSMinimumSystemVersion": "14.0"
+    },
+    "infoPlistStrings": {
+      "en": {
+        "CFBundleDisplayName": "Nook",
+        "CFBundleName": "Nook"
+      },
+      "zh-Hans": {
+        "CFBundleDisplayName": "暗格",
+        "CFBundleName": "暗格"
+      }
+    }
+  }
+}
