@@ -1,0 +1,101 @@
+import { Image, Text, View, reduceMotion, token, type JSX } from "nsh";
+import { Button as BaseButton, Dialog, Input, Select, Switch, type SelectItem } from "nsh/base";
+import { t } from "nsh/i18n";
+import screenshot from "../../assets/icons/screenshot.svg";
+import dock from "../../assets/icons/dock.svg";
+import finder from "../../assets/icons/finder.svg";
+import boot from "../../assets/icons/boot.svg";
+import privacy from "../../assets/icons/privacy.svg";
+import apps from "../../assets/icons/apps.svg";
+import folders from "../../assets/icons/folders.svg";
+import system from "../../assets/icons/system.svg";
+import settings from "../../assets/icons/settings.svg";
+import chevron from "../../assets/icons/chevron.svg";
+import { controlMotion } from "./theme";
+
+const icons = { screenshot, dock, finder, boot, privacy, apps, folders, system, settings, chevron };
+export type IconName = keyof typeof icons;
+
+export function Icon(props: { name: IconName; active?: boolean }) {
+  return <Image src={icons[props.name]} style={{
+    width: 16, height: 16,
+    tintColor: props.active ? token("accent-foreground") : token("muted-foreground"),
+  }} />;
+}
+
+const focus = "focus-visible:ring-2 focus-visible:ring-ring";
+const button = "rounded-md h-8 px-3 flex-row items-center justify-center gap-2 disabled:opacity-50 active:opacity-80";
+const secondary = "border border-input bg-card hover:bg-muted";
+const primary = "border border-primary bg-primary hover:opacity-90";
+
+export function Button(props: {
+  label: string; onPress: () => void; variant?: "primary" | "plain"; disabled?: boolean;
+  testID?: string;
+}) {
+  return (
+    <BaseButton class={`${button} ${focus} ${controlMotion} ${props.variant === "primary" ? primary : props.variant === "plain" ? "hover:bg-muted" : secondary}`}
+      accessibilityLabel={props.label}
+      testID={props.testID} disabled={props.disabled} onPress={() => props.onPress()}>
+      <Text class={props.variant === "primary" ? "text-sm font-medium text-primary-foreground" : "text-sm font-medium text-foreground"}>{props.label}</Text>
+    </BaseButton>
+  );
+}
+
+export function NavigationButton(props: { label: string; icon: IconName; selected: boolean; changed?: boolean; onPress: () => void }) {
+  return (
+    <BaseButton class={`h-9 px-2.5 flex-row items-center gap-2 rounded-md active:opacity-80 ${focus} ${controlMotion} ${props.selected ? "bg-accent" : "hover:bg-muted"}`}
+      selected={props.selected} accessibilityLabel={props.changed ? `${props.label}, ${t("draftExists")}` : props.label} testID={`nav-${props.icon}`} onPress={() => props.onPress()}>
+      <Icon name={props.icon} active={props.selected} />
+      <Text class={props.selected ? "flex-1 text-sm font-semibold text-accent-foreground" : "flex-1 text-sm font-medium text-foreground"}>{props.label}</Text>
+      <If when={props.changed}><View class="size-1.5 rounded-full bg-primary" /></If>
+    </BaseButton>
+  );
+}
+
+export function Toggle(props: { label: string; value: boolean; disabled?: boolean; onChange: (value: boolean) => void; testID?: string }) {
+  return <Switch class={`rounded-full ${focus} disabled:opacity-50`}
+    trackClass={`w-9 rounded-full bg-muted p-0.5 border border-input checked:bg-primary checked:border-primary ${controlMotion}`}
+    thumbClass="size-4 rounded-full bg-card checked:bg-primary-foreground checked:translate-x-4 motion-safe:transition-transform motion-safe:duration-120"
+    accessibilityLabel={props.label} checked={props.value} disabled={props.disabled} testID={props.testID}
+    onChange={({ checked }) => props.onChange(checked)} />;
+}
+
+export function FieldInput(props: { label: string; value: string; placeholder?: string; disabled?: boolean; onChange: (value: string) => void; testID?: string }) {
+  return <Input class={`h-8 w-48 rounded-md border border-input bg-card px-2 text-sm text-foreground ${focus} disabled:opacity-50`}
+    style={{ placeholderColor: token("muted-foreground") }}
+    accessibilityLabel={props.label} value={props.value} placeholder={props.placeholder}
+    readonly={props.disabled} focusable={!props.disabled} autoCorrect={false} autoCapitalize="none" testID={props.testID}
+    onChange={({ value }) => props.onChange(value)} />;
+}
+
+export function Choice(props: { label: string; value: string | null; placeholder: string; items: SelectItem[]; disabled?: boolean; onChange: (value: string) => void }) {
+  return <Select accessibilityLabel={props.label} value={props.value} items={props.items} placeholder={props.placeholder} disabled={props.disabled}
+    cover={false} align="end" popupClass="min-w-44 p-1 bg-popover rounded-lg border border-border shadow-md"
+    itemClass="rounded px-2 py-1.5 focus:bg-accent selected:bg-accent disabled:opacity-50"
+    itemStyle={{ fontSize: 13, color: token("foreground") }}
+    onChange={({ value }) => { if (value !== null) props.onChange(value); }}
+    trigger={<View class={`${button} ${secondary} ${focus} min-w-32 justify-between`}>
+      <Text class="text-sm text-foreground">{props.items.find(item => item.value === props.value)?.title ?? props.value ?? props.placeholder}</Text>
+      <Icon name="chevron" />
+    </View>} />;
+}
+
+export function Confirm(props: {
+  title: string; body: string; open: boolean; cancel: string; confirm: string; children?: JSX.Element;
+  onCancel: () => void; onConfirm: () => void;
+}) {
+  return (
+    <Dialog open={props.open} role="alertdialog" accessibilityLabel={props.title} accessibilityDescription={props.body}
+      animation={reduceMotion() ? "none" : "fade"} onOpenChange={() => props.onCancel()}
+      class="w-[420px] rounded-xl border border-border bg-popover p-5 gap-4 shadow-lg"
+      backdropClass="bg-foreground/25">
+      <Text class="text-lg font-semibold text-foreground">{props.title}</Text>
+      <Text class="text-sm text-muted-foreground">{props.body}</Text>
+      {props.children}
+      <View class="flex-row justify-end gap-2">
+        <Button label={props.cancel} onPress={() => props.onCancel()} />
+        <Button label={props.confirm} variant="primary" onPress={() => props.onConfirm()} />
+      </View>
+    </Dialog>
+  );
+}

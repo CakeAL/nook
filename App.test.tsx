@@ -1,6 +1,36 @@
-import { open, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 
-test("reads the macOS version through the native module", async () => {
-  const app = await open("./App.tsx", { platform: "macos" });
-  await app.waitFor("text:/^macOS [0-9]/");
+const native = "nook-native";
+
+test("previews and applies a screenshot draft without writing user preferences", async () => {
+  const fields: Record<string, { value: boolean | null; token: string | null; invalid: boolean }> = Object.fromEntries(
+    ["location", "name", "format", "shadow", "date", "thumbnail", "cursor", "hdr"]
+      .map(id => [id, { value: null, token: null, invalid: false }]),
+  );
+  let applied = false;
+  const app = await open("./App.tsx", { width: 800, height: 600, platform: "macos", modules: {
+    [native]: {
+      "Mac.readSettings": async () => fields,
+      "Mac.previewChanges": async (_group: string, edits: unknown) => {
+        expect(edits).toEqual([{ id: "cursor", value: true, expected: null, original: null }]);
+        return { entries: [{ id: "cursor", domain: "com.apple.screencapture", key: "showsCursor", value: true, command: "/usr/bin/defaults write com.apple.screencapture showsCursor -bool true" }], refresh: "SystemUIServer" };
+      },
+      "Mac.applyChanges": async (group: string, _edits: unknown, refresh: boolean) => {
+        expect(group).toBe("screenshot");
+        expect(refresh).toBe(true);
+        fields.cursor = { value: true, token: "cursor-true", invalid: false };
+        applied = true;
+        return { results: [{ id: "cursor", status: "saved", after: "cursor-true" }], refreshError: null };
+      },
+    },
+  } });
+  await app.waitFor("id:pref-cursor");
+  await app.press("id:pref-cursor");
+  await app.waitFor("id:apply-changes");
+  await app.press("id:preview-changes");
+  await app.waitFor("text:com.apple.screencapture / showsCursor");
+  expect(applied).toBe(false);
+  await app.press("id:apply-changes");
+  await app.waitFor("text:Changes saved.");
+  expect(applied).toBe(true);
 });
