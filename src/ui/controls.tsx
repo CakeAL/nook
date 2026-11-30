@@ -1,4 +1,4 @@
-import { Image, Text, View, reduceMotion, token, type JSX } from "nsh";
+import { Image, Text, View, cleanup, nativeComponent, platform, reduceMotion, token, type JSX, type NativeComponentRef } from "nsh";
 import { Button as BaseButton, Dialog, Input, Select, Switch, type SelectItem } from "nsh/base";
 import { t } from "nsh/i18n";
 import screenshot from "../../assets/icons/screenshot.svg";
@@ -52,12 +52,43 @@ export function NavigationButton(props: { label: string; icon: IconName; selecte
   );
 }
 
-export function Toggle(props: { label: string; value: boolean; disabled?: boolean; onChange: (value: boolean) => void; testID?: string }) {
+const MacSwitch = nativeComponent<
+  { checked: boolean; enabled: boolean; label: string },
+  { toggle: { checked: boolean } }
+>("nook.switch", {
+  props: ["checked", "enabled", "label"],
+  events: ["toggle"],
+});
+
+export function Toggle(props: { label: string; value: boolean; disabled?: boolean; onChange: (value: boolean) => void | Promise<void>; testID?: string }) {
+  if (platform.os === "macos") {
+    let control: NativeComponentRef | undefined;
+    cleanup(() => { control = undefined; });
+
+    async function change(checked: boolean) {
+      try {
+        await props.onChange(checked);
+      } finally {
+        // AppKit has already toggled the control. Restore the controlled value
+        // when a caller rejects the change, including cancelled authorization.
+        control?.command("syncState", props.value);
+      }
+    }
+
+    return <MacSwitch ref={node => { control = node; }} class={`shrink-0 rounded-full ${focus}`}
+      label={props.label} checked={props.value} enabled={!props.disabled} disabled={props.disabled}
+      focusable={!props.disabled} captureKeys={["space", "enter"]} testID={props.testID}
+      onKeyDown={({ key, defaultPrevented, repeat }) => {
+        if (defaultPrevented && !repeat && (key === " " || key === "Enter")) void change(!props.value);
+      }}
+      onToggle={({ checked }) => void change(checked)} />;
+  }
+
   return <Switch class={`rounded-full ${focus} disabled:opacity-50`}
     trackClass={`w-9 rounded-full bg-muted p-0.5 border border-input checked:bg-primary checked:border-primary ${controlMotion}`}
     thumbClass="size-4 rounded-full bg-card checked:bg-primary-foreground checked:translate-x-4 motion-safe:transition-transform motion-safe:duration-120"
     accessibilityLabel={props.label} checked={props.value} disabled={props.disabled} testID={props.testID}
-    onChange={({ checked }) => props.onChange(checked)} />;
+    onChange={({ checked }) => void props.onChange(checked)} />;
 }
 
 export function FieldInput(props: { label: string; value: string; placeholder?: string; disabled?: boolean; onChange: (value: string) => void; testID?: string }) {

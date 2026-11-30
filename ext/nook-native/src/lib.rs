@@ -2,6 +2,14 @@ use nsh_core::{JsonValue, prelude::*};
 use serde::Serialize;
 
 mod api;
+#[cfg(target_os = "macos")]
+mod macos_switch;
+
+#[native_components(macos)]
+fn macos_components(components: &nsh_platform_macos::Components) {
+    macos_switch::register(components);
+}
+
 use api::{boot, settings, system, tools, updater};
 
 #[native_module("nook-native")]

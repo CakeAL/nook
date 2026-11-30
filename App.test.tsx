@@ -8,7 +8,7 @@ test("previews and applies a screenshot draft without writing user preferences",
       .map(id => [id, { value: null, token: null, invalid: false }]),
   );
   let applied = false;
-  const app = await open("./App.tsx", { width: 800, height: 600, platform: "macos", modules: {
+  const app = await open("./App.tsx", { width: 800, height: 600, platform: "linux", modules: {
     [native]: {
       "Mac.legacyPreferences": ["system", "en"],
       "Mac.checkUpdate": null,

@@ -90,7 +90,7 @@ export function StartupPage(props: { focus: number }) {
       </If>
       <Group title={t("startupSound")} detail={t("bootAuthorize")}>
         <Row label={t("playSound")} detail={state()?.mute === null ? t("default") : undefined} last>
-          <Toggle label={t("playSound")} value={state()?.mute !== 1} disabled={busy() || reading()} onChange={next => void apply("mute", next ? 0 : 1)} />
+          <Toggle label={t("playSound")} value={state()?.mute !== 1} disabled={busy() || reading()} onChange={next => apply("mute", next ? 0 : 1)} />
         </Row>
       </Group>
       <If when={error()}><Note message={error()} error /></If>
