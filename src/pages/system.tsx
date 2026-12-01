@@ -30,9 +30,9 @@ interface SystemData {
   disk_infos: Disk[];
   battery_info: null | {
     current_capacity: number;
-    apple_raw_current_capacity: number;
-    design_capacity: number;
-    apple_raw_max_capacity: number;
+    apple_raw_current_capacity: number | null;
+    design_capacity: number | null;
+    apple_raw_max_capacity: number | null;
   };
 }
 
@@ -41,6 +41,10 @@ export function size(bytes: number) {
   if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(2)} MiB`;
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${bytes} B`;
+}
+
+function milliampHours(value: number | null) {
+  return value === null ? null : `${value} mAh`;
 }
 
 function DataRows(props: { values: [string, string | number | null][] }) {
@@ -95,9 +99,9 @@ export function SystemPage() {
           {battery => <Group title={t("battery")}>
             <DataRows values={[
               ["capacity", `${battery().current_capacity}%`],
-              ["rawCapacity", `${battery().apple_raw_current_capacity} mAh`],
-              ["maxCapacity", `${battery().apple_raw_max_capacity} mAh`],
-              ["designCapacity", `${battery().design_capacity} mAh`],
+              ["rawCapacity", milliampHours(battery().apple_raw_current_capacity)],
+              ["maxCapacity", milliampHours(battery().apple_raw_max_capacity)],
+              ["designCapacity", milliampHours(battery().design_capacity)],
             ]} />
           </Group>}
         </If>

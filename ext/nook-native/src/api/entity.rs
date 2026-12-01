@@ -31,9 +31,9 @@ pub struct DiskInfo {
 #[derive(Debug, Default, serde::Serialize)]
 pub struct BatteryInfo {
     pub current_capacity: u8,
-    pub apple_raw_current_capacity: i32,
-    pub design_capacity: i32,
-    pub apple_raw_max_capacity: i32,
+    pub apple_raw_current_capacity: Option<u32>,
+    pub design_capacity: Option<u32>,
+    pub apple_raw_max_capacity: Option<u32>,
 }
 
 #[derive(Debug, Default, serde::Serialize)]

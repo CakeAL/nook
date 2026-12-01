@@ -1,6 +1,6 @@
 use super::entity::BatteryInfo;
 use anyhow::{Result, anyhow};
-use plist::Value;
+use plist::{Dictionary, Value};
 use std::{
     process::Command,
     time::{SystemTime, UNIX_EPOCH},
@@ -11,15 +11,74 @@ pub(crate) fn get_battery_info() -> Option<BatteryInfo> {
         .args(["-arn", "AppleSmartBattery"])
         .output()
         .ok()?;
+    if !result.status.success() {
+        return None;
+    }
     let root = Value::from_reader(std::io::Cursor::new(result.stdout)).ok()?;
-    let battery = root.as_array()?.first()?.as_dictionary()?;
-    let number = |key| battery.get(key).and_then(Value::as_signed_integer);
+    root.as_array()?
+        .iter()
+        .filter_map(Value::as_dictionary)
+        .find_map(parse_battery)
+}
+
+fn parse_battery(battery: &Dictionary) -> Option<BatteryInfo> {
+    if battery.get("BatteryInstalled").and_then(Value::as_boolean) == Some(false) {
+        return None;
+    }
+    let data = battery.get("BatteryData").and_then(Value::as_dictionary);
+    let number = |key| {
+        battery
+            .get(key)
+            .and_then(Value::as_unsigned_integer)
+            .or_else(|| data?.get(key)?.as_unsigned_integer())
+    };
+    let current = number("CurrentCapacity")?;
+    let maximum = number("MaxCapacity")
+        .filter(|value| *value > 0)
+        .unwrap_or(100);
+    let charge = (100.0 * current as f64 / maximum as f64)
+        .round()
+        .clamp(0.0, 100.0);
+    let capacity = |key| number(key).and_then(|value| u32::try_from(value).ok());
     Some(BatteryInfo {
-        current_capacity: number("CurrentCapacity")?.try_into().ok()?,
-        apple_raw_current_capacity: number("AppleRawCurrentCapacity").unwrap_or_default() as i32,
-        design_capacity: number("DesignCapacity").unwrap_or_default() as i32,
-        apple_raw_max_capacity: number("AppleRawMaxCapacity").unwrap_or_default() as i32,
+        current_capacity: charge as u8,
+        apple_raw_current_capacity: capacity("AppleRawCurrentCapacity"),
+        design_capacity: capacity("DesignCapacity"),
+        apple_raw_max_capacity: capacity("AppleRawMaxCapacity"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn battery_reads_nested_capacities_and_preserves_missing_values() {
+        let mut battery = Dictionary::new();
+        battery.insert("CurrentCapacity".into(), Value::Integer(100.into()));
+        battery.insert("MaxCapacity".into(), Value::Integer(100.into()));
+        let mut nested = Dictionary::new();
+        nested.insert(
+            "AppleRawCurrentCapacity".into(),
+            Value::Integer(7186.into()),
+        );
+        nested.insert("AppleRawMaxCapacity".into(), Value::Integer(7199.into()));
+        battery.insert("BatteryData".into(), Value::Dictionary(nested));
+
+        let info = parse_battery(&battery).unwrap();
+        assert_eq!(info.current_capacity, 100);
+        assert_eq!(info.apple_raw_current_capacity, Some(7186));
+        assert_eq!(info.apple_raw_max_capacity, Some(7199));
+        assert_eq!(info.design_capacity, None);
+    }
+
+    #[test]
+    fn battery_normalizes_capacity_on_macs_that_report_milliamp_hours() {
+        let mut battery = Dictionary::new();
+        battery.insert("CurrentCapacity".into(), Value::Integer(2400.into()));
+        battery.insert("MaxCapacity".into(), Value::Integer(4800.into()));
+        assert_eq!(parse_battery(&battery).unwrap().current_capacity, 50);
+    }
 }
 
 pub(crate) fn checked(command: &mut Command) -> Result<Vec<u8>, String> {
