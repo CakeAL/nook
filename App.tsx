@@ -65,8 +65,8 @@ function App(props: { focus: number }) {
       <AppKitToolbar class="absolute size-0 pointer-events-none" onMeasure={({ center }) => toolbarCenter.set(center)} />
     </If>
     <View class={`w-[200px] shrink-0 border-r border-border ${platform.os === "macos" ? "bg-sidebar/20" : "bg-sidebar"}`}>
-      <View desktop={{ windowDrag: true }} style={{ height: toolbarHeight() }} />
-      <View class="px-3.5 pt-2 pb-4 flex-row items-center gap-2">
+      <View desktop={{ windowDrag: true }} style={{ height: toolbarCenter() * 2 }} />
+      <View class="px-3.5 pt-1 pb-3 flex-row items-center gap-2">
         <Image src={icon} style={{ width: 25, height: 25 }} />
         <Text class="text-base font-semibold text-foreground">{t("brand")}</Text>
       </View>
