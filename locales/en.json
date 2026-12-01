@@ -126,6 +126,7 @@
   "diskUsageLabel": "%{name} used space",
   "battery": "Battery",
   "capacity": "Current charge",
+  "remainingCapacity": "Remaining capacity",
   "rawCapacity": "Raw charge",
   "maxCapacity": "Maximum capacity",
   "designCapacity": "Design capacity",
