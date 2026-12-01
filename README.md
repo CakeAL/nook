@@ -19,4 +19,6 @@ nsh test
 
 ## 打包
 
+使用 Xcode 26 或更新版本编译分层图标。运行 `just build` 会生成 `.nsh/out/Nook.app`。在 macOS 27 的「系统设置 → 外观 → 图标与小组件样式」选取「深色 → 自动」，图标会随系统切换浅色与深色外观。
+
 安装 `create-dmg` 并准备 Rust 的 `aarch64-apple-darwin` 和 `x86_64-apple-darwin` 目标。运行 `./build_releases.sh`，两个 DMG 会输出到 `release/nsh`。可传入 `arm64` 或 `x86_64` 只构建一个版本。默认使用 ad hoc 签名，可用 `NOOK_SIGN_IDENTITY` 指定签名身份。

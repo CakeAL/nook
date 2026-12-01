@@ -2,16 +2,6 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-nsh_cli=${NSH_BIN:-nsh}
-if ! command -v "$nsh_cli" >/dev/null && [[ -z ${NSH_BIN:-} ]]; then
-  nsh_cli="$HOME/.nsh/bin/nsh"
-fi
-if [[ $("$nsh_cli" --version) != "nsh 0.7.2 ("* ]]; then
-  echo "Nook requires NSH 0.7.2." >&2
-  exit 1
-fi
-
-export MACOSX_DEPLOYMENT_TARGET=14.0
 output="${NOOK_RELEASE_DIR:-release/nsh}"
 mkdir -p "$output"
 output="$(cd "$output" && pwd)"
@@ -20,12 +10,7 @@ trap 'rm -rf "$stage"' EXIT
 
 build() {
   local arch="$1" app executable
-  local -a signing=()
-  if [[ -n ${NOOK_SIGN_IDENTITY:-} ]]; then
-    signing=(--sign "$NOOK_SIGN_IDENTITY")
-  fi
-
-  "$nsh_cli" package --target macos --arch "$arch" --out "$stage/$arch" ${signing[@]+"${signing[@]}"}
+  ./package_macos.sh "$stage/$arch" "$arch"
   app="$stage/$arch/Nook.app"
   executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
   [[ "$(lipo -archs "$app/Contents/MacOS/$executable")" == "$arch" ]]

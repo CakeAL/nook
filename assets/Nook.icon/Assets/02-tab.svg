@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#FFE6AE"/>
+      <stop offset="1" stop-color="#DEA45F"/>
+    </linearGradient>
+  </defs>
+  <rect x="390" y="386" width="244" height="220" rx="42" transform="rotate(-12 512 496)" fill="url(#paper)"/>
+</svg>

@@ -16,7 +16,7 @@ test:
     {{nsh}} test
 
 build:
-    {{nsh}} package --target macos
+    ./package_macos.sh
 
 build-all:
     ./build_releases.sh
