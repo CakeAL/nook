@@ -4,10 +4,13 @@ use serde::Serialize;
 mod api;
 #[cfg(target_os = "macos")]
 mod macos_switch;
+#[cfg(target_os = "macos")]
+mod macos_theme;
 
 #[native_components(macos)]
 fn macos_components(components: &nsh_platform_macos::Components) {
     macos_switch::register(components);
+    macos_theme::register(components);
 }
 
 use api::{boot, settings, system, tools, updater};

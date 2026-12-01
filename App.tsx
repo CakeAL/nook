@@ -11,7 +11,7 @@ import { PrivacyPage } from "./src/pages/privacy";
 import { StartupPage } from "./src/pages/startup";
 import { SystemPage } from "./src/pages/system";
 import { NavigationButton } from "./src/ui/controls";
-import { layoutMotion } from "./src/ui/theme";
+import { SystemAccentTheme, layoutMotion } from "./src/ui/theme";
 
 const preferencePages = ["screenshot", "dock", "finder"] as const;
 const systemPages = [...preferencePages, "boot", "privacy"] as const;
@@ -54,6 +54,7 @@ function App(props: { focus: number }) {
   }
 
   return <View class="flex-1 flex-row bg-background">
+    <SystemAccentTheme />
     <View class="w-[200px] shrink-0 border-r border-border bg-sidebar">
       <View desktop={{ windowDrag: true }} style={{ height: Math.max(titleBar().height, 36) }} />
       <View class="px-3.5 pt-2 pb-4 flex-row items-center gap-2">
