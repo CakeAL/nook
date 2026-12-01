@@ -54,7 +54,7 @@ function App(props: { focus: number }) {
   }
 
   return <View class="flex-1 flex-row">
-    <SystemAccentTheme />
+    <SystemAccentTheme focus={props.focus} />
     <View class={`w-[200px] shrink-0 border-r border-border ${platform.os === "macos" ? "bg-sidebar/20" : "bg-sidebar"}`}>
       <View desktop={{ windowDrag: true }} style={{ height: Math.max(titleBar().height, 36) }} />
       <View class="px-3.5 pt-2 pb-4 flex-row items-center gap-2">

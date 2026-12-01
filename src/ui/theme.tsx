@@ -1,4 +1,4 @@
-import { LayoutAnimation, nativeComponent, platform, reduceMotion, setTheme } from "nsh";
+import { effect, LayoutAnimation, nativeComponent, platform, reduceMotion, setTheme, type NativeComponentRef } from "nsh";
 
 export const controlMotion = "motion-safe:transition-colors motion-safe:duration-120";
 export const layoutMotion = () => {
@@ -36,12 +36,20 @@ function accentTokens(color: RGB, dark: boolean) {
   };
 }
 
-export function SystemAccentTheme() {
+export function SystemAccentTheme(props: { focus: number }) {
   if (platform.os !== "macos") return null;
 
   let previous = "";
+  let observer: NativeComponentRef | undefined;
+  effect(() => {
+    props.focus;
+    observer?.command("read", null);
+  });
   return <AppearanceObserver class="absolute size-0 pointer-events-none"
-    ref={node => node?.command("read", null)}
+    ref={node => {
+      observer = node;
+      node?.command("read", null);
+    }}
     onChange={({ light, dark }) => {
       const key = `${light.join(",")}/${dark.join(",")}`;
       if (key === previous) return;
