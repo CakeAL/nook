@@ -74,19 +74,24 @@ function AccentPalette() {
   const selection = signal<Accent | null>(null);
   const status = signal("");
   const error = signal("");
-  const busy = signal(false);
+  const busy = signal(true);
   let active = true;
-  let editing = false;
   cleanup(() => { active = false; });
-  void Mac.accentColor().then(value => {
-    if (active && !editing) selection.set(value as Accent);
-  }).catch(failure => {
-    if (active && !editing) error.set(message(failure));
-  });
+
+  async function read() {
+    try {
+      const current = await Mac.accentColor() as Accent;
+      if (active) selection.set(current);
+    } catch (failure) {
+      if (active) error.set(message(failure));
+    } finally {
+      if (active) busy.set(false);
+    }
+  }
+  void read();
 
   async function apply(number: number, hardware: boolean) {
     if (busy()) return;
-    editing = true;
     busy.set(true);
     error.set("");
     status.set("");

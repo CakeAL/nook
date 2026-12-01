@@ -1,4 +1,4 @@
-import { reduceMotion, Text, View, signal } from "nsh";
+import { cleanup, reduceMotion, Text, View, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { Mac } from "nook-native";
 import { Button, Confirm, FieldInput, Segments, Toggle } from "../ui/controls";
@@ -114,6 +114,7 @@ function PreferenceRow(props: { spec: FieldSpec; model: Preferences; last: boole
 
 export function PreferencesPage(props: { group: GroupID; model: Preferences }) {
   const model = props.model;
+  cleanup(() => model.setCommandsOpen(false));
   const resetSelection = signal<Edit[] | null>(null);
   const resetPlan = signal<Edit[]>([]);
   const pending = () => Object.keys(model.drafts()).length;
