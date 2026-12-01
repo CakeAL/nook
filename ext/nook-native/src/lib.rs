@@ -3,6 +3,10 @@ use serde::Serialize;
 
 mod api;
 #[cfg(target_os = "macos")]
+mod macos_hid;
+#[cfg(target_os = "macos")]
+mod macos_sensors;
+#[cfg(target_os = "macos")]
 mod macos_switch;
 #[cfg(target_os = "macos")]
 mod macos_theme;
@@ -66,6 +70,14 @@ impl Mac {
     /// Reads system, storage and battery information.
     pub async fn system_info() -> Result<JsonValue, String> {
         work(|| json(system::get_system_info())).await
+    }
+
+    /// Samples the available built-in motion, lid and light sensors.
+    pub async fn sensor_snapshot() -> Result<JsonValue, String> {
+        #[cfg(target_os = "macos")]
+        return work(|| json(macos_sensors::read()?)).await;
+        #[cfg(not(target_os = "macos"))]
+        Ok(JsonValue::Null)
     }
 
     /// Reads old Flutter theme and language from the app's persistent domain.

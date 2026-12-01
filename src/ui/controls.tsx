@@ -8,12 +8,13 @@ import boot from "../../assets/icons/boot.svg";
 import privacy from "../../assets/icons/privacy.svg";
 import apps from "../../assets/icons/apps.svg";
 import folders from "../../assets/icons/folders.svg";
+import sensors from "../../assets/icons/sensors.svg";
 import system from "../../assets/icons/system.svg";
 import settings from "../../assets/icons/settings.svg";
 import chevron from "../../assets/icons/chevron.svg";
 import { controlMotion } from "./theme";
 
-const icons = { screenshot, dock, finder, boot, privacy, apps, folders, system, settings, chevron };
+const icons = { screenshot, dock, finder, boot, privacy, apps, folders, sensors, system, settings, chevron };
 export type IconName = keyof typeof icons;
 
 export function Icon(props: { name: IconName; active?: boolean }) {

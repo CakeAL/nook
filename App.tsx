@@ -8,6 +8,7 @@ import { FoldersPage } from "./src/pages/folders";
 import { createPreferences, type GroupID } from "./src/pages/preference-model";
 import { PreferencesPage } from "./src/pages/preferences";
 import { PrivacyPage } from "./src/pages/privacy";
+import { SensorsPage } from "./src/pages/sensors";
 import { StartupPage } from "./src/pages/startup";
 import { SystemPage } from "./src/pages/system";
 import { NavigationButton } from "./src/ui/controls";
@@ -15,7 +16,7 @@ import { SystemAccentTheme, layoutMotion } from "./src/ui/theme";
 
 const preferencePages = ["screenshot", "dock", "finder"] as const;
 const systemPages = [...preferencePages, "boot", "privacy"] as const;
-const toolPages = ["apps", "folders"] as const;
+const toolPages = ["apps", "folders", "sensors"] as const;
 const utilityPages = ["system", "settings"] as const;
 const AppKitToolbar = nativeComponent<{}, { measure: { center: number } }>("nook.toolbar", {
   props: [],
@@ -73,7 +74,7 @@ function App(props: { focus: number }) {
       <Scroll class="flex-1 min-h-0" contentClass="px-2.5 pb-3 gap-4">
         <View class="gap-0.5">
           <Text class="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">{t("tools")}</Text>
-          <Each of={toolPages}>{id => <Nav id={id()} />}</Each>
+          <Each of={toolPages.filter(id => id !== "sensors" || platform.os === "macos")}>{id => <Nav id={id()} />}</Each>
         </View>
         <View class="gap-0.5">
           <Text class="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">{t("preferences")}</Text>
@@ -96,6 +97,7 @@ function App(props: { focus: number }) {
       <If when={current() === "privacy"}><PrivacyPage /></If>
       <If when={current() === "apps"}><AppInspector inspector={inspector} /></If>
       <If when={current() === "folders"}><FoldersPage /></If>
+      <If when={current() === "sensors"}><SensorsPage /></If>
       <If when={current() === "system"}><SystemPage /></If>
       <If when={current() === "settings"}><ApplicationSettingsPage settings={settings} /></If>
     </View>
