@@ -86,6 +86,7 @@ const FINDER_SETTINGS: &[Setting<'static>] = &[
     setting!("extensions", GLOBAL, "AppleShowAllExtensions", Kind::Flag),
     setting!("hiddenFiles", FINDER, "AppleShowAllFiles", Kind::Flag),
     setting!("fullPathInTitle", FINDER, "_FXShowPosixPathInTitle", Kind::Flag),
+    setting!("quitFinder", FINDER, "QuitMenuItem", Kind::Flag),
 ];
 
 pub(crate) fn domain(name: &str) -> Result<Dictionary, String> {

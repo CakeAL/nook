@@ -49,6 +49,9 @@ const specs: Record<GroupID, { title: string; fields: FieldSpec[] }[]> = {
       { id: "extensions", kind: "flag", fallback: false },
       { id: "hiddenFiles", kind: "flag", fallback: false },
     ] },
+    { title: "behavior", fields: [
+      { id: "quitFinder", kind: "flag", fallback: false },
+    ] },
   ],
 };
 

@@ -41,6 +41,7 @@
   "statusBar": "Show Status Bar",
   "extensions": "Show all filename extensions",
   "hiddenFiles": "Show hidden files",
+  "quitFinder": "Allow ⌘Q to quit Finder",
   "default": "System default",
   "set": "Custom value",
   "invalid": "Unexpected stored value",
