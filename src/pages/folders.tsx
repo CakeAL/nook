@@ -2,6 +2,7 @@ import { announce, cleanup, signal, Text, View } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Mac } from "nook-native";
+import { CommandDetails } from "../ui/command-details";
 import { Button } from "../ui/controls";
 import { Group, Note, PageScroll, Row } from "../ui/layout";
 import { layoutMotion } from "../ui/theme";
@@ -26,7 +27,7 @@ const accentGroups: { name: string; hardware: boolean; colors: readonly (readonl
   ] as const },
 ];
 const multicolor = "linear-gradient(135deg, #F74F9E, #F7821B, #FFC726, #62BA46, #007AFF, #953D96)";
-type Accent = { number: number; hardware: boolean };
+type Accent = { number: number; hardware: boolean; command: string | null };
 
 interface Folder { path: string; bytes: number | null; complete: boolean }
 
@@ -109,37 +110,40 @@ function AccentPalette() {
     }
   }
 
-  return <Group title={t("accent")} detail={t("restartNote")}>
-    <Each of={accentGroups} key={group => group.name}>{(group, index) => {
-      const label = () => group().hardware ? group().name : t(group().name);
-      return <View class={`gap-2 px-4 py-3 ${index() === accentGroups.length - 1 ? "" : "border-b border-border"}`}>
-        <Text class="text-xs font-medium text-muted-foreground">{label()}</Text>
-        <RadioGroup class="flex-row flex-wrap gap-2" accessibilityLabel={label()}>
-          <Each of={group().colors} key={color => color[0]}>{item => {
-            const checked = () => selection()?.number === item()[0] && selection()?.hardware === group().hardware;
-            return <Radio class="size-11 shrink-0 items-center justify-center rounded-xl border-2 border-transparent checked:border-ring hover:bg-muted active:opacity-75 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70"
-              checked={checked()} disabled={busy()} accessibilityLabel={t(item()[1])}
-              tooltip={<Text class="text-xs text-popover-foreground">{t(item()[1])}</Text>}
-              testID={`accent-${group().hardware ? "hardware" : "system"}-${item()[0]}`}
-              onChange={() => void apply(item()[0], group().hardware)}>
-              <View class="size-9 items-center justify-center rounded-lg border border-black/15"
-                style={{ backgroundColor: item()[2], backgroundImage: item()[0] === -2 ? multicolor : undefined }}>
-                <If when={checked()}>
-                  <View class="size-5 items-center justify-center rounded-full bg-black/60">
-                    <Text class="text-xs font-semibold text-white">✓</Text>
-                  </View>
-                </If>
-              </View>
-            </Radio>;
-          }}</Each>
-        </RadioGroup>
-        <If when={index() === 2}><Text class="text-xs text-muted-foreground">{t("imacNote")}</Text></If>
-      </View>;
-    }}</Each>
-    <If when={error() || status()}>
-      <View class="border-t border-border px-4 py-2"><Note message={error() || status()} error={!!error()} /></View>
-    </If>
-  </Group>;
+  return <>
+    <Group title={t("accent")} detail={t("restartNote")}>
+      <Each of={accentGroups} key={group => group.name}>{(group, index) => {
+        const label = () => group().hardware ? group().name : t(group().name);
+        return <View class={`gap-2 px-4 py-3 ${index() === accentGroups.length - 1 ? "" : "border-b border-border"}`}>
+          <Text class="text-xs font-medium text-muted-foreground">{label()}</Text>
+          <RadioGroup class="flex-row flex-wrap gap-2" accessibilityLabel={label()}>
+            <Each of={group().colors} key={color => color[0]}>{item => {
+              const checked = () => selection()?.number === item()[0] && selection()?.hardware === group().hardware;
+              return <Radio class="size-11 shrink-0 items-center justify-center rounded-xl border-2 border-transparent checked:border-ring hover:bg-muted active:opacity-75 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70"
+                checked={checked()} disabled={busy()} accessibilityLabel={t(item()[1])}
+                tooltip={<Text class="text-xs text-popover-foreground">{t(item()[1])}</Text>}
+                testID={`accent-${group().hardware ? "hardware" : "system"}-${item()[0]}`}
+                onChange={() => void apply(item()[0], group().hardware)}>
+                <View class="size-9 items-center justify-center rounded-lg border border-black/15"
+                  style={{ backgroundColor: item()[2], backgroundImage: item()[0] === -2 ? multicolor : undefined }}>
+                  <If when={checked()}>
+                    <View class="size-5 items-center justify-center rounded-full bg-black/60">
+                      <Text class="text-xs font-semibold text-white">✓</Text>
+                    </View>
+                  </If>
+                </View>
+              </Radio>;
+            }}</Each>
+          </RadioGroup>
+          <If when={index() === 2}><Text class="text-xs text-muted-foreground">{t("imacNote")}</Text></If>
+        </View>;
+      }}</Each>
+      <If when={error() || status()}>
+        <View class="border-t border-border px-4 py-2"><Note message={error() || status()} error={!!error()} /></View>
+      </If>
+    </Group>
+    <CommandDetails command={selection()?.command ?? ""} empty={t(busy() ? "loading" : "unknown")} />
+  </>;
 }
 
 export function FoldersPage() {

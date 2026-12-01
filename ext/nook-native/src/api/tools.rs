@@ -278,52 +278,82 @@ pub(crate) fn open_folder(id: &str) -> Result<(), String> {
     checked(Command::new("/usr/bin/open").arg(folder(id)?)).map(drop)
 }
 
-pub(crate) fn read_accent_color() -> Result<Json, String> {
-    let values = super::settings::domain("NSGlobalDomain")?;
-    let hardware = values
-        .get("NSColorSimulateHardwareAccent")
-        .and_then(Value::as_boolean)
-        == Some(true);
-    if hardware
-        && let Some(number) = values
-            .get("NSColorSimulatedHardwareEnclosureNumber")
-            .and_then(Value::as_signed_integer)
-        && (3..=17).contains(&number)
-    {
-        return Ok(json!({ "number": number, "hardware": true }));
-    }
-    let number = values
-        .get("AppleAccentColor")
-        .and_then(Value::as_signed_integer)
-        .unwrap_or(-2);
-    Ok(json!({ "number": number, "hardware": false }))
+const ACCENT_COLOR: &str = "AppleAccentColor";
+const HARDWARE_ACCENT: &str = "NSColorSimulateHardwareAccent";
+const HARDWARE_ENCLOSURE: &str = "NSColorSimulatedHardwareEnclosureNumber";
+
+enum AccentWrite {
+    Set(&'static str, &'static str, String),
+    Delete(&'static str),
 }
 
-pub(crate) fn accent_color(number: i32, hardware: bool) -> Result<(), String> {
-    fn write(key: &str, flag: &str, value: &str) -> Result<(), String> {
-        checked(Command::new("/usr/bin/defaults").args(["write", "-g", key, flag, value])).map(drop)
-    }
-    fn delete(key: &str) -> Result<(), String> {
-        if super::settings::domain("NSGlobalDomain")?.contains_key(key) {
-            checked(Command::new("/usr/bin/defaults").args(["delete", "-g", key]))?;
-        }
-        Ok(())
-    }
+fn accent_writes(number: i32, hardware: bool) -> Result<[AccentWrite; 3], String> {
+    use AccentWrite::{Delete, Set};
+
     if hardware && (3..=17).contains(&number) {
-        delete("AppleAccentColor")?;
-        write(
-            "NSColorSimulatedHardwareEnclosureNumber",
-            "-int",
-            &number.to_string(),
-        )?;
-        write("NSColorSimulateHardwareAccent", "-bool", "true")
+        Ok([
+            Delete(ACCENT_COLOR),
+            Set(HARDWARE_ENCLOSURE, "-int", number.to_string()),
+            Set(HARDWARE_ACCENT, "-bool", "true".into()),
+        ])
     } else if !hardware && (-2..=6).contains(&number) {
-        write("AppleAccentColor", "-int", &number.to_string())?;
-        delete("NSColorSimulateHardwareAccent")?;
-        delete("NSColorSimulatedHardwareEnclosureNumber")
+        Ok([
+            Set(ACCENT_COLOR, "-int", number.to_string()),
+            Delete(HARDWARE_ACCENT),
+            Delete(HARDWARE_ENCLOSURE),
+        ])
     } else {
         Err("Unknown accent color".into())
     }
+}
+
+fn accent_details(number: i32, hardware: bool) -> Json {
+    let command = accent_writes(number, hardware).ok().map(|writes| {
+        writes.map(|write| match write {
+            AccentWrite::Set(key, flag, value) => format!("/usr/bin/defaults write -g {key} {flag} {value}"),
+            AccentWrite::Delete(key) => format!(
+                "(if /usr/bin/defaults read -g {key} >/dev/null 2>&1; then /usr/bin/defaults delete -g {key}; fi)"
+            ),
+        }).join(" &&\n")
+    });
+    json!({ "number": number, "hardware": hardware, "command": command })
+}
+
+pub(crate) fn read_accent_color() -> Result<Json, String> {
+    let values = super::settings::domain("NSGlobalDomain")?;
+    let number = |key| {
+        values
+            .get(key)
+            .and_then(Value::as_signed_integer)
+            .and_then(|value| i32::try_from(value).ok())
+    };
+    let hardware = values.get(HARDWARE_ACCENT).and_then(Value::as_boolean) == Some(true);
+    if hardware
+        && let Some(number) = number(HARDWARE_ENCLOSURE)
+        && (3..=17).contains(&number)
+    {
+        return Ok(accent_details(number, true));
+    }
+    Ok(accent_details(number(ACCENT_COLOR).unwrap_or(-2), false))
+}
+
+pub(crate) fn accent_color(number: i32, hardware: bool) -> Result<(), String> {
+    let writes = accent_writes(number, hardware)?;
+    let values = super::settings::domain("NSGlobalDomain")?;
+    for write in writes {
+        match write {
+            AccentWrite::Set(key, flag, value) => {
+                checked(
+                    Command::new("/usr/bin/defaults").args(["write", "-g", key, flag, &value]),
+                )?;
+            }
+            AccentWrite::Delete(key) if values.contains_key(key) => {
+                checked(Command::new("/usr/bin/defaults").args(["delete", "-g", key]))?;
+            }
+            AccentWrite::Delete(_) => {}
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn macos_major() -> Result<u32, String> {
