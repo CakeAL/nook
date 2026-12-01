@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 const native = "nook-native";
 
-test("previews and applies a screenshot draft without writing user preferences", async () => {
+test("shows commands and applies a screenshot draft without writing user preferences", async () => {
   const fields: Record<string, { value: boolean | null; token: string | null; invalid: boolean }> = Object.fromEntries(
     ["location", "name", "format", "shadow", "date", "thumbnail", "cursor", "hdr"]
       .map(id => [id, { value: null, token: null, invalid: false }]),
@@ -34,8 +34,9 @@ test("previews and applies a screenshot draft without writing user preferences",
   await app.waitFor("id:apply-changes");
   await app.press("id:nav-dock");
   await app.press("id:nav-screenshot");
-  await app.press("id:preview-changes");
-  await app.waitFor("text:com.apple.screencapture / showsCursor");
+  expect(app.shows("id:preview-changes")).toBe(false);
+  await app.press("id:show-commands");
+  await app.waitUntil(() => app.texts().some(text => text.includes("killall SystemUIServer")));
   expect(applied).toBe(false);
   await app.press("id:apply-changes");
   await app.waitFor("text:Changes saved.");

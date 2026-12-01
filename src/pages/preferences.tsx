@@ -1,4 +1,4 @@
-import { cleanup, reduceMotion, Text, View, signal } from "nsh";
+import { cleanup, Text, View, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { Mac } from "nook-native";
 import { Button, Confirm, FieldInput, Segments, Toggle } from "../ui/controls";
@@ -144,8 +144,6 @@ export function PreferencesPage(props: { group: GroupID; model: Preferences }) {
         }</Each>
         <View class="flex-row items-center justify-between gap-2">
           <View class="flex-row items-center gap-2">
-            <Button label={t(model.previewOpen() ? "hidePreview" : "preview")} disabled={!pending() || model.busy()}
-              onPress={() => model.togglePreview()} testID="preview-changes" />
             <If when={model.undoEdits().length}>
               <Button label={t("undo")} disabled={model.busy() || model.reading() || !!pending()} onPress={() => void model.apply("undo")} />
             </If>
@@ -157,22 +155,6 @@ export function PreferencesPage(props: { group: GroupID; model: Preferences }) {
               resetSelection.set(edits);
             }} />
         </View>
-        <If when={model.previewOpen() ? model.preview() : null}>
-          {(preview) => <View ref={node => node?.reveal({ vertical: "start", animated: !reduceMotion() })}>
-          <Group title={t("preview")} detail={props.group === "finder" ? t("finderRefreshPreview") : t("refreshPreview", { process: preview().refresh })}>
-            <Each of={preview().entries} key={entry => entry.id}>{(entry, index) =>
-              <View selectable class={`px-3 py-2 gap-1 ${index() === preview().entries.length - 1 ? "" : "border-b border-border"}`}>
-                <View class="flex-row items-center justify-between gap-2">
-                  <Text class="text-sm font-medium text-foreground">{t(entry().id)}</Text>
-                  <Text class="text-sm text-muted-foreground">{valueLabel(model.drafts()[entry().id]?.original ?? null)} → {valueLabel(entry().value)}</Text>
-                </View>
-                <Text class="text-xs text-muted-foreground">{entry().domain} / {entry().key}</Text>
-                <Text class="text-xs font-mono text-foreground">{entry().command}</Text>
-              </View>
-            }</Each>
-          </Group>
-        </View>}
-        </If>
         <If when={conflicts()}>
           <View class="items-start gap-2">
             <Note error message={t("conflict")} />
@@ -196,15 +178,8 @@ export function PreferencesPage(props: { group: GroupID; model: Preferences }) {
             <Button label={t(model.refreshError() ? "refreshRetry" : "refreshLater")} disabled={model.busy()} onPress={() => void model.refresh()} />
           </View>
         </If>
-        <If when={props.group !== "finder"}>
-          <CommandDetails onOpenChange={model.setCommandsOpen}
-            command={(() => {
-              const preview = model.preview();
-              if (!preview?.entries.length) return "";
-              return [...preview.entries.map(entry => entry.command), `/usr/bin/killall ${preview.refresh}`].join(" &&\n");
-            })()}
-            empty={pending() ? t("loading") : t("commandNoChanges")} />
-        </If>
+        <CommandDetails onOpenChange={model.setCommandsOpen}
+          command={model.commands()} empty={pending() && !model.issue() ? t("loading") : t("commandNoChanges")} />
       </If>
     </PageScroll>
     <If when={pending()}>

@@ -9,8 +9,7 @@ export interface Field { value: Value; token: string | null; invalid: boolean; a
 type Fields = Record<string, Field>;
 export interface Edit { id: string; value: Value; expected: string | null; restoreToken?: string }
 interface Draft extends Edit { original: Value }
-interface Entry { id: string; domain: string; key: string; value: Value; command: string }
-interface Preview { entries: Entry[]; refresh: string | null }
+interface CommandPlan { entries: { command: string }[]; refresh: string | null }
 type ResultStatus = "saved" | "conflict" | "failed" | "unconfirmed" | "unchanged";
 interface ResultEntry { id: string; status: ResultStatus; error?: string; after?: string | null }
 interface Outcome { results: ResultEntry[]; refreshError: string | null }
@@ -29,13 +28,12 @@ export function createPreferences(group: GroupID) {
   const issue = signal("");
   const status = signal("");
   const results = signal<ResultEntry[]>([]);
-  const preview = signal<Preview | null>(null);
-  const previewOpen = signal(false);
+  const commands = signal("");
   const commandsOpen = signal(false);
   const refreshPending = signal(false);
   const refreshError = signal("");
   let readRevision = 0;
-  let previewRevision = 0;
+  let commandRevision = 0;
 
   async function load(afterWrite = false) {
     if (busy() && !afterWrite) return;
@@ -71,18 +69,17 @@ export function createPreferences(group: GroupID) {
     status.set("");
     results.set([]);
     issue.set("");
-    if (previewOpen() || commandsOpen()) void showPreview();
+    if (commandsOpen()) void loadCommands();
   }
 
   function discard() {
     layoutMotion();
     drafts.set({});
-    previewOpen.set(false);
     issue.set("");
     status.set("");
     results.set([]);
-    ++previewRevision;
-    preview.set(null);
+    ++commandRevision;
+    commands.set("");
   }
 
   function conflict(id: string) {
@@ -101,7 +98,7 @@ export function createPreferences(group: GroupID) {
     drafts.set(next);
     issue.set("");
     results.set([]);
-    if (previewOpen() || commandsOpen()) void showPreview();
+    if (commandsOpen()) void loadCommands();
   }
 
   function edits() {
@@ -117,31 +114,25 @@ export function createPreferences(group: GroupID) {
     });
   }
 
-  async function showPreview() {
-    const revision = ++previewRevision;
-    preview.set(null);
-    issue.set("");
+  async function loadCommands() {
+    const revision = ++commandRevision;
+    commands.set("");
+    if (!Object.keys(drafts()).length) return;
     try {
-      const data = await Mac.previewChanges(group, edits()) as Preview;
-      if (revision === previewRevision) {
-        layoutMotion();
-        preview.set(data);
-      }
+      const plan = await Mac.previewChanges(group, edits()) as CommandPlan;
+      if (revision !== commandRevision) return;
+      const lines = plan.entries.map(entry => entry.command);
+      if (lines.length && plan.refresh) lines.push(`/usr/bin/killall ${plan.refresh}`);
+      commands.set(lines.join(" &&\n"));
     } catch (error) {
-      if (revision === previewRevision) issue.set(message(error));
+      if (revision === commandRevision) issue.set(message(error));
     }
-  }
-
-  function togglePreview() {
-    layoutMotion();
-    previewOpen.set(!previewOpen());
-    if (previewOpen() || commandsOpen()) void showPreview();
-    else if (!commandsOpen()) ++previewRevision;
   }
 
   function setCommandsOpen(open: boolean) {
     commandsOpen.set(open);
-    if (open && !previewOpen()) void showPreview();
+    if (open) void loadCommands();
+    else ++commandRevision;
   }
 
   async function apply(mode: "draft" | "reset" | "undo", resetEdits: Edit[] = []) {
@@ -155,7 +146,7 @@ export function createPreferences(group: GroupID) {
         edits();
       if (!batch.length) return;
       busy.set(true);
-      ++previewRevision;
+      ++commandRevision;
       const outcome = await Mac.applyChanges(group, batch, group !== "finder") as Outcome;
       await load(true);
       const completed = new Set(outcome.results.filter(result => result.status === "saved" ||
@@ -164,7 +155,6 @@ export function createPreferences(group: GroupID) {
       const wrote = saved.length > 0 || outcome.results.some(result => result.status === "unconfirmed");
       if (mode === "draft") {
         drafts.update(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => !completed.has(id))));
-        if (!Object.keys(drafts()).length) previewOpen.set(false);
       }
       if (mode === "undo") {
         undoEdits.update(previous => previous.filter(edit => !completed.has(edit.id)));
@@ -182,7 +172,7 @@ export function createPreferences(group: GroupID) {
       const complete = outcome.results.every(result => result.status === "saved" || result.status === "unchanged");
       status.set(complete ? mode === "undo" ? "undone" : "applied" : "applyFailed");
       announce(t(status()));
-      if (previewOpen() || commandsOpen()) void showPreview();
+      if (commandsOpen()) void loadCommands();
     } catch (error) {
       issue.set(message(error));
     } finally {
@@ -207,8 +197,8 @@ export function createPreferences(group: GroupID) {
   }
 
   return {
-    fields, drafts, reading, busy, readError, issue, status, results, preview, previewOpen,
-    refreshPending, refreshError, undoEdits, load, stage, discard, conflict, review, togglePreview, setCommandsOpen, apply, refresh,
+    fields, drafts, reading, busy, readError, issue, status, results, commands,
+    refreshPending, refreshError, undoEdits, load, stage, discard, conflict, review, setCommandsOpen, apply, refresh,
   };
 }
 
