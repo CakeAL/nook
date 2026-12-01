@@ -551,15 +551,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "futures-channel"
-version = "0.3.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1f9e3d69d39e4862ffed03ed071a76f9a13ba1d9109d355b0f0aa6b15e393c4"
-dependencies = [
- "futures-core",
-]
-
-[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1049,14 +1040,11 @@ name = "nook-native"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "block2",
- "futures-channel",
  "nsh-core",
  "nsh-platform-macos",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
- "objc2-uniform-type-identifiers",
  "plist",
  "semver",
  "serde",
@@ -1280,7 +1268,6 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation",
  "objc2-quartz-core",
- "objc2-uniform-type-identifiers",
 ]
 
 [[package]]
@@ -1395,17 +1382,6 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation",
  "objc2-quartz-core",
-]
-
-[[package]]
-name = "objc2-uniform-type-identifiers"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7902ac02859fc1f7045f8b598c63f1ae0cc7efeaa06a9bc9f3d9a3c955974fa4"
-dependencies = [
- "block2",
- "objc2",
- "objc2-foundation",
 ]
 
 [[package]]

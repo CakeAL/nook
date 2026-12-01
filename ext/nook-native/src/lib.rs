@@ -78,11 +78,18 @@ impl Mac {
 
     /// Opens a native picker for an app bundle or directory.
     pub async fn choose_path(directory: bool) -> Result<Option<String>, String> {
-        let (sender, result) = futures_channel::oneshot::channel();
-        run_on_main_thread(move || tools::begin_choose_path(directory, sender))
-            .await
-            .map_err(|err| err.to_string())??;
-        result.await.map_err(|err| err.to_string())?
+        use nsh_core::file_dialog::{FileFilter, OpenDialog};
+        let dialog = if directory {
+            OpenDialog::folders()
+        } else {
+            OpenDialog::files()
+                .filter(FileFilter::new("Applications", ["app"]))
+                .directory("/Applications")
+        };
+        Ok(pick_paths(dialog)
+            .await?
+            .and_then(|paths| paths.into_iter().next())
+            .map(|path| path.to_string_lossy().into_owned()))
     }
 
     /// Inspects the most recently added app in either Applications folder.

@@ -25,14 +25,20 @@ export function createAppInspector() {
   const finding = signal(true);
   let revision = 0;
 
-  void Mac.latestApp().then(data => {
-    if (revision === 0 && data) {
-      layoutMotion();
-      app.set(data as AppDetails);
+  async function findLatest() {
+    try {
+      const data = await Mac.latestApp();
+      if (revision === 0 && data) {
+        layoutMotion();
+        app.set(data as AppDetails);
+      }
+    } catch (failure) {
+      if (revision === 0) issue.set(message(failure));
+    } finally {
+      finding.set(false);
     }
-  }).catch(failure => {
-    if (revision === 0) issue.set(message(failure));
-  }).finally(() => finding.set(false));
+  }
+  void findLatest();
 
   async function inspect(path: string) {
     const current = ++revision;
