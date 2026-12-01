@@ -39,6 +39,7 @@
   "pathBar": "Show Path Bar",
   "statusBar": "Show Status Bar",
   "extensions": "Show all filename extensions",
+  "hiddenFiles": "Show hidden files",
   "default": "System default",
   "set": "Custom value",
   "invalid": "Unexpected stored value",
