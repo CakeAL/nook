@@ -122,6 +122,8 @@
   "uptime": "Uptime",
   "sip": "System Integrity Protection",
   "disks": "Disks",
+  "diskUsage": "%{percent}% used",
+  "diskUsageLabel": "%{name} used space",
   "battery": "Battery",
   "capacity": "Current charge",
   "rawCapacity": "Raw charge",

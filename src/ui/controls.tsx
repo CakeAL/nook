@@ -1,5 +1,5 @@
 import { Image, Text, View, cleanup, nativeComponent, platform, reduceMotion, token, type JSX, type NativeComponentRef } from "nsh";
-import { Button as BaseButton, Dialog, Input, Radio, RadioGroup, Select, Switch, type SelectItem } from "nsh/base";
+import { Button as BaseButton, Dialog, Input, Progress, Radio, RadioGroup, Select, Switch, type SelectItem } from "nsh/base";
 import { t } from "nsh/i18n";
 import screenshot from "../../assets/icons/screenshot.svg";
 import dock from "../../assets/icons/dock.svg";
@@ -41,6 +41,14 @@ export function Button(props: {
       </Text>
     </BaseButton>
   );
+}
+
+export function UsageBar(props: { value: number; label: string; description: string }) {
+  return <Progress class="flex-row items-center gap-3" value={props.value} accessibilityLabel={props.label}
+    trackClass="flex-1 h-1.5 overflow-hidden rounded-full bg-muted"
+    indicatorClass="h-full rounded-full bg-primary">
+    <Text class="shrink-0 text-xs tabular-nums text-muted-foreground">{props.description}</Text>
+  </Progress>;
 }
 
 export function NavigationButton(props: { label: string; icon: IconName; selected: boolean; changed?: boolean; onPress: () => void }) {

@@ -1,7 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Mac } from "nook-native";
-import { Button } from "../ui/controls";
+import { Button, UsageBar } from "../ui/controls";
 import { Group, Note, PageScroll, Row } from "../ui/layout";
 import { layoutMotion } from "../ui/theme";
 import { message } from "./preference-model";
@@ -55,6 +55,23 @@ function DataRows(props: { values: [string, string | number | null][] }) {
   }</Each>;
 }
 
+function DiskRow(props: { disk: Disk; last: boolean }) {
+  const label = () => props.disk.name || props.disk.mount_point;
+  const used = () => 100 * Math.max(0, props.disk.total_space - props.disk.available_space) / props.disk.total_space;
+
+  return <View class={props.last ? "" : "border-b border-border"}>
+    <Row label={label()} detail={`${props.disk.mount_point} · ${props.disk.file_system} · ${props.disk.disk_type}${props.disk.removable ? ` · ${t("removable")}` : ""}`} last>
+      <Text class="text-sm text-foreground">{size(props.disk.available_space)} / {size(props.disk.total_space)}</Text>
+    </Row>
+    <View class="px-3 pb-2">
+      <If when={props.disk.total_space > 0} else={<Note message={t("unknown")} />}>
+        <UsageBar label={t("diskUsageLabel", { name: label() })}
+          value={used()} description={t("diskUsage", { percent: used().toFixed(1) })} />
+      </If>
+    </View>
+  </View>;
+}
+
 export function SystemPage() {
   const info = signal<SystemData | null>(null);
   const busy = signal(false);
@@ -90,9 +107,7 @@ export function SystemPage() {
         </Group>
         <Group title={t("disks")}>
           <Each of={data().disk_infos} key={disk => disk.mount_point}>{(disk, index) =>
-            <Row label={disk().name || disk().mount_point} detail={`${disk().mount_point} · ${disk().file_system} · ${disk().disk_type}${disk().removable ? ` · ${t("removable")}` : ""}`} last={index() === data().disk_infos.length - 1}>
-              <Text class="text-sm text-foreground">{size(disk().available_space)} / {size(disk().total_space)}</Text>
-            </Row>
+            <DiskRow disk={disk()} last={index() === data().disk_infos.length - 1} />
           }</Each>
         </Group>
         <If when={data().battery_info}>

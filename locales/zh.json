@@ -122,6 +122,8 @@
   "uptime": "运行时间",
   "sip": "系统完整性保护",
   "disks": "磁盘",
+  "diskUsage": "已用 %{percent}%",
+  "diskUsageLabel": "%{name} 已用空间",
   "battery": "电池",
   "capacity": "当前电量",
   "rawCapacity": "原始电量",
