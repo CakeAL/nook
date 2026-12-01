@@ -74,7 +74,7 @@ export function StartupPage(props: { focus: number }) {
 
   return <PageScroll>
     <If when={state()} else={<Note message={reading() ? t("readLoading") : error()} error={!reading()} />}>
-      <Group title={t("startup")} detail={t(state()?.autoSupported ? "bootAuthorize" : "bootUnavailable")}>
+      <Group title={t("startup")} detail={[t("bootUnavailable"), state()?.autoSupported ? t("bootAuthorize") : ""].filter(Boolean).join(" ")}>
         <Row label={t("lid")}>
           <Toggle label={t("lid")} value={lid()} disabled={!state()?.autoSupported || busy() || reading()} onChange={next => stage(next, power())} />
         </Row>

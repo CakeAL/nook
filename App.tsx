@@ -11,7 +11,7 @@ import { PrivacyPage } from "./src/pages/privacy";
 import { StartupPage } from "./src/pages/startup";
 import { SystemPage } from "./src/pages/system";
 import { NavigationButton } from "./src/ui/controls";
-import { installTheme, layoutMotion } from "./src/ui/theme";
+import { layoutMotion } from "./src/ui/theme";
 
 const preferencePages = ["screenshot", "dock", "finder"] as const;
 const systemPages = [...preferencePages, "boot", "privacy"] as const;
@@ -24,7 +24,6 @@ function isPreference(page: PageID): page is GroupID {
 }
 
 function App(props: { focus: number }) {
-  installTheme();
   const current = signal<PageID>("screenshot");
   const preferences = {
     screenshot: createPreferences("screenshot"),

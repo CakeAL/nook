@@ -1,5 +1,5 @@
 import { Image, Text, View, cleanup, nativeComponent, platform, reduceMotion, token, type JSX, type NativeComponentRef } from "nsh";
-import { Button as BaseButton, Dialog, Input, Select, Switch, type SelectItem } from "nsh/base";
+import { Button as BaseButton, Dialog, Input, Radio, RadioGroup, Select, Switch, type SelectItem } from "nsh/base";
 import { t } from "nsh/i18n";
 import screenshot from "../../assets/icons/screenshot.svg";
 import dock from "../../assets/icons/dock.svg";
@@ -97,6 +97,22 @@ export function FieldInput(props: { label: string; value: string; placeholder?: 
     accessibilityLabel={props.label} value={props.value} placeholder={props.placeholder}
     readonly={props.disabled} focusable={!props.disabled} autoCorrect={false} autoCapitalize="none" testID={props.testID}
     onChange={({ value }) => props.onChange(value)} />;
+}
+
+export function Segments(props: {
+  label: string; value: string; items: { value: string; title: string }[]; disabled?: boolean;
+  onChange: (value: string) => void; testID: string;
+}) {
+  return <RadioGroup class="flex-row flex-wrap gap-0.5 p-0.5 rounded-lg bg-muted border border-border"
+    accessibilityLabel={props.label}>
+    <Each of={props.items} key={item => item.value}>{item =>
+      <Radio class={`group h-7 px-2.5 justify-center rounded-md border border-transparent checked:bg-card checked:border-input checked:shadow-sm hover:bg-card/60 disabled:opacity-50 ${focus} ${controlMotion}`}
+        checked={props.value === item().value} disabled={props.disabled} accessibilityLabel={item().title}
+        testID={`${props.testID}-${item().value}`} onChange={() => props.onChange(item().value)}>
+        <Text class="text-sm font-medium text-muted-foreground group-checked:text-foreground">{item().title}</Text>
+      </Radio>
+    }</Each>
+  </RadioGroup>;
 }
 
 export function Choice(props: { label: string; value: string | null; placeholder: string; items: SelectItem[]; disabled?: boolean; onChange: (value: string) => void }) {

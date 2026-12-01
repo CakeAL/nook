@@ -31,6 +31,7 @@ export function createPreferences(group: GroupID) {
   const results = signal<ResultEntry[]>([]);
   const preview = signal<Preview | null>(null);
   const previewOpen = signal(false);
+  const commandsOpen = signal(false);
   const refreshPending = signal(false);
   const refreshError = signal("");
   let readRevision = 0;
@@ -70,7 +71,7 @@ export function createPreferences(group: GroupID) {
     status.set("");
     results.set([]);
     issue.set("");
-    if (previewOpen()) void showPreview();
+    if (previewOpen() || commandsOpen()) void showPreview();
   }
 
   function discard() {
@@ -100,7 +101,7 @@ export function createPreferences(group: GroupID) {
     drafts.set(next);
     issue.set("");
     results.set([]);
-    if (previewOpen()) void showPreview();
+    if (previewOpen() || commandsOpen()) void showPreview();
   }
 
   function edits() {
@@ -134,8 +135,13 @@ export function createPreferences(group: GroupID) {
   function togglePreview() {
     layoutMotion();
     previewOpen.set(!previewOpen());
-    if (previewOpen()) void showPreview();
-    else ++previewRevision;
+    if (previewOpen() || commandsOpen()) void showPreview();
+    else if (!commandsOpen()) ++previewRevision;
+  }
+
+  function setCommandsOpen(open: boolean) {
+    commandsOpen.set(open);
+    if (open && !previewOpen()) void showPreview();
   }
 
   async function apply(mode: "draft" | "reset" | "undo", resetEdits: Edit[] = []) {
@@ -176,7 +182,7 @@ export function createPreferences(group: GroupID) {
       const complete = outcome.results.every(result => result.status === "saved" || result.status === "unchanged");
       status.set(complete ? mode === "undo" ? "undone" : "applied" : "applyFailed");
       announce(t(status()));
-      if (previewOpen()) void showPreview();
+      if (previewOpen() || commandsOpen()) void showPreview();
     } catch (error) {
       issue.set(message(error));
     } finally {
@@ -202,7 +208,7 @@ export function createPreferences(group: GroupID) {
 
   return {
     fields, drafts, reading, busy, readError, issue, status, results, preview, previewOpen,
-    refreshPending, refreshError, undoEdits, load, stage, discard, conflict, review, togglePreview, apply, refresh,
+    refreshPending, refreshError, undoEdits, load, stage, discard, conflict, review, togglePreview, setCommandsOpen, apply, refresh,
   };
 }
 

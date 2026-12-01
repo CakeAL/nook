@@ -1,7 +1,8 @@
 import { reduceMotion, Text, View, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { Mac } from "nook-native";
-import { Button, Choice, Confirm, FieldInput, Toggle } from "../ui/controls";
+import { Button, Confirm, FieldInput, Segments, Toggle } from "../ui/controls";
+import { CommandDetails } from "../ui/command-details";
 import { Group, Note, PageScroll, Row } from "../ui/layout";
 import { layoutMotion } from "../ui/theme";
 import { message, type Edit, type GroupID, type Preferences, type Value } from "./preference-model";
@@ -32,7 +33,6 @@ const specs: Record<GroupID, { title: string; fields: FieldSpec[] }[]> = {
     { title: "behavior", fields: [
       { id: "scroll", kind: "flag", fallback: false },
       { id: "highlight", kind: "flag", fallback: false },
-      { id: "singleApp", kind: "flag", fallback: false, detail: "singleAppNote" },
       { id: "sizeLock", kind: "flag", fallback: false },
       { id: "minimize", kind: "choice", choices: ["genie", "scale", "suck"] },
     ] },
@@ -93,7 +93,8 @@ function PreferenceRow(props: { spec: FieldSpec; model: Preferences; last: boole
         disabled={disabled()} testID={`pref-${spec.id}`} onChange={next => model.stage(spec.id, next)} />;
     }
     if (spec.kind === "choice") {
-      return <Choice label={t(spec.id)} placeholder={t("default")} value={value() as string | null}
+      return <Segments label={t(spec.id)} value={String(value() ?? (spec.id === "format" ? "png" : "genie"))}
+        testID={`pref-${spec.id}`}
         disabled={disabled()}
         items={spec.choices!.map(choice => ({ value: choice, title: spec.id === "format" ? choice.toUpperCase() : t(choice) }))}
         onChange={next => model.stage(spec.id, next)} />;
@@ -114,7 +115,7 @@ function PreferenceRow(props: { spec: FieldSpec; model: Preferences; last: boole
 export function PreferencesPage(props: { group: GroupID; model: Preferences }) {
   const model = props.model;
   const resetSelection = signal<Edit[] | null>(null);
-  const resetPlan = signal<Edit[]>([]);;
+  const resetPlan = signal<Edit[]>([]);
   const pending = () => Object.keys(model.drafts()).length;
   const conflicts = () => Object.keys(model.drafts()).some(model.conflict);
   const resetIDs = () => specs[props.group].flatMap(section => section.fields.map(field => field.id))
@@ -193,6 +194,15 @@ export function PreferencesPage(props: { group: GroupID; model: Preferences }) {
             <If when={model.refreshError()}><Note error message={model.refreshError()} /></If>
             <Button label={t(model.refreshError() ? "refreshRetry" : "refreshLater")} disabled={model.busy()} onPress={() => void model.refresh()} />
           </View>
+        </If>
+        <If when={props.group !== "finder"}>
+          <CommandDetails onOpenChange={model.setCommandsOpen}
+            command={(() => {
+              const preview = model.preview();
+              if (!preview?.entries.length) return "";
+              return [...preview.entries.map(entry => entry.command), `/usr/bin/killall ${preview.refresh}`].join(" &&\n");
+            })()}
+            empty={pending() ? t("loading") : t("commandNoChanges")} />
         </If>
       </If>
     </PageScroll>

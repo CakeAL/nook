@@ -70,7 +70,6 @@ const MODERN_SCREENSHOT_SETTINGS: [Setting<'static>; 8] = {
 const DOCK_SETTINGS: &[Setting<'static>] = &[
     setting!("scroll", DOCK, "scroll-to-open", Kind::Flag),
     setting!("highlight", DOCK, "mouse-over-hilite-stack", Kind::Flag),
-    setting!("singleApp", DOCK, "single-app", Kind::Flag),
     setting!("sizeLock", DOCK, "size-immutable", Kind::Flag),
     setting!(
         "minimize",
