@@ -133,12 +133,12 @@ export function Choice(props: { label: string; value: string | null; placeholder
 
 export function Confirm(props: {
   title: string; body: string; open: boolean; cancel: string; confirm: string; children?: JSX.Element;
-  onCancel: () => void; onConfirm: () => void;
+  onCancel: () => void; onConfirm: () => void; testID?: string;
 }) {
   return (
-    <Dialog open={props.open} role="alertdialog" accessibilityLabel={props.title} accessibilityDescription={props.body}
+    <Dialog open={props.open} testID={props.testID} role="alertdialog" accessibilityLabel={props.title} accessibilityDescription={props.body}
       animation={reduceMotion() ? "none" : "fade"} onOpenChange={() => props.onCancel()}
-      class="w-[420px] rounded-xl border border-border bg-popover p-5 gap-4 shadow-lg"
+      class="m-auto w-[420px] max-w-[90%] rounded-xl border border-border bg-popover p-5 gap-4 shadow-lg"
       backdropClass="bg-foreground/25">
       <Text class="text-lg font-semibold text-foreground">{props.title}</Text>
       <Text class="text-sm text-muted-foreground">{props.body}</Text>

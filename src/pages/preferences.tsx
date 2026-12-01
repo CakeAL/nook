@@ -148,7 +148,7 @@ export function PreferencesPage(props: { group: GroupID; model: Preferences }) {
               <Button label={t("undo")} disabled={model.busy() || model.reading() || !!pending()} onPress={() => void model.apply("undo")} />
             </If>
           </View>
-          <Button label={t("reset")} variant="plain" disabled={model.busy() || model.reading() || !!pending() || !resetIDs().length}
+          <Button testID="reset-settings" label={t("reset")} variant="plain" disabled={model.busy() || model.reading() || !!pending() || !resetIDs().length}
             onPress={() => {
               const edits = resetIDs().map(id => ({ id, expected: model.fields()![id].token, value: null }));
               resetPlan.set(edits);
@@ -192,7 +192,7 @@ export function PreferencesPage(props: { group: GroupID; model: Preferences }) {
         </View>
       </View>
     </If>
-    <Confirm title={t("reset")} body={t("resetBody")} open={resetSelection() !== null} cancel={t("cancel")} confirm={t("reset")}
+    <Confirm testID="reset-dialog" title={t("reset")} body={t("resetBody")} open={resetSelection() !== null} cancel={t("cancel")} confirm={t("reset")}
       onCancel={() => resetSelection.set(null)} onConfirm={() => {
         const edits = resetSelection() ?? [];
         resetSelection.set(null);
