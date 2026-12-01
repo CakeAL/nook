@@ -47,9 +47,9 @@ function milliampHours(value: number | null) {
   return value === null ? null : `${value} mAh`;
 }
 
-function remainingCapacity(current: number | null, maximum: number | null) {
-  if (current === null || maximum === null || maximum === 0) return null;
-  return `${Math.min(100, current / maximum * 100).toFixed(2)}%`;
+function maximumCapacityPercent(maximum: number | null, design: number | null) {
+  if (maximum === null || design === null || design === 0) return null;
+  return `${(maximum / design * 100).toFixed(2)}%`;
 }
 
 function DataRows(props: { values: [string, string | number | null][] }) {
@@ -119,10 +119,10 @@ export function SystemPage() {
           {battery => <Group title={t("battery")}>
             <DataRows values={[
               ["capacity", `${battery().current_capacity}%`],
-              ["remainingCapacity", remainingCapacity(battery().apple_raw_current_capacity, battery().apple_raw_max_capacity)],
               ["rawCapacity", milliampHours(battery().apple_raw_current_capacity)],
-              ["maxCapacity", milliampHours(battery().apple_raw_max_capacity)],
+              ["fullChargeCapacity", milliampHours(battery().apple_raw_max_capacity)],
               ["designCapacity", milliampHours(battery().design_capacity)],
+              ["maxCapacity", maximumCapacityPercent(battery().apple_raw_max_capacity, battery().design_capacity)],
             ]} />
           </Group>}
         </If>
