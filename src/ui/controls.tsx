@@ -36,7 +36,9 @@ export function Button(props: {
     <BaseButton class={`${button} ${focus} ${controlMotion} ${props.variant === "primary" ? primary : props.variant === "plain" ? "hover:bg-muted" : secondary}`}
       accessibilityLabel={props.label}
       testID={props.testID} disabled={props.disabled} onPress={() => props.onPress()}>
-      <Text class={props.variant === "primary" ? "text-sm font-medium text-primary-foreground" : "text-sm font-medium text-foreground"}>{props.label}</Text>
+      <Text class="shrink-0 text-sm font-medium" style={{ color: token(props.variant === "primary" ? "primary-foreground" : "foreground") }}>
+        {props.label}
+      </Text>
     </BaseButton>
   );
 }
