@@ -33,6 +33,7 @@ interface SystemData {
     apple_raw_current_capacity: number | null;
     design_capacity: number | null;
     apple_raw_max_capacity: number | null;
+    nominal_charge_capacity: number | null;
   };
 }
 
@@ -47,9 +48,9 @@ function milliampHours(value: number | null) {
   return value === null ? null : `${value} mAh`;
 }
 
-function maximumCapacityPercent(maximum: number | null, design: number | null) {
-  if (maximum === null || design === null || design === 0) return null;
-  return `${(maximum / design * 100).toFixed(2)}%`;
+function maximumCapacityPercent(nominal: number | null, design: number | null) {
+  if (nominal === null || design === null || design === 0) return null;
+  return `${(nominal / design * 100).toFixed(2)}%`;
 }
 
 function DataRows(props: { values: [string, string | number | null][] }) {
@@ -122,7 +123,7 @@ export function SystemPage() {
               ["rawCapacity", milliampHours(battery().apple_raw_current_capacity)],
               ["fullChargeCapacity", milliampHours(battery().apple_raw_max_capacity)],
               ["designCapacity", milliampHours(battery().design_capacity)],
-              ["maxCapacity", maximumCapacityPercent(battery().apple_raw_max_capacity, battery().design_capacity)],
+              ["maxCapacity", maximumCapacityPercent(battery().nominal_charge_capacity, battery().design_capacity)],
             ]} />
           </Group>}
         </If>

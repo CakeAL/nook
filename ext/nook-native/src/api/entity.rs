@@ -34,6 +34,7 @@ pub struct BatteryInfo {
     pub apple_raw_current_capacity: Option<u32>,
     pub design_capacity: Option<u32>,
     pub apple_raw_max_capacity: Option<u32>,
+    pub nominal_charge_capacity: Option<u32>,
 }
 
 #[derive(Debug, Default, serde::Serialize)]

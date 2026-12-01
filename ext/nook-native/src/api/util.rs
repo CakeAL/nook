@@ -45,6 +45,7 @@ fn parse_battery(battery: &Dictionary) -> Option<BatteryInfo> {
         apple_raw_current_capacity: capacity("AppleRawCurrentCapacity"),
         design_capacity: capacity("DesignCapacity"),
         apple_raw_max_capacity: capacity("AppleRawMaxCapacity"),
+        nominal_charge_capacity: capacity("NominalChargeCapacity"),
     })
 }
 
@@ -63,12 +64,14 @@ mod tests {
             Value::Integer(7186.into()),
         );
         nested.insert("AppleRawMaxCapacity".into(), Value::Integer(7199.into()));
+        nested.insert("NominalChargeCapacity".into(), Value::Integer(7443.into()));
         battery.insert("BatteryData".into(), Value::Dictionary(nested));
 
         let info = parse_battery(&battery).unwrap();
         assert_eq!(info.current_capacity, 100);
         assert_eq!(info.apple_raw_current_capacity, Some(7186));
         assert_eq!(info.apple_raw_max_capacity, Some(7199));
+        assert_eq!(info.nominal_charge_capacity, Some(7443));
         assert_eq!(info.design_capacity, None);
     }
 
