@@ -22,6 +22,9 @@ const CAPTURE: &str = "com.apple.screencapture";
 const DOCK: &str = "com.apple.dock";
 const FINDER: &str = "com.apple.finder";
 const DESKTOP_SERVICES: &str = "com.apple.desktopservices";
+const WINDOW_MANAGER: &str = "com.apple.WindowManager";
+const NOTIFICATION_CENTER: &str = "com.apple.notificationcenterui";
+const CRASH_REPORTER: &str = "com.apple.CrashReporter";
 const GLOBAL: &str = "NSGlobalDomain";
 static WRITES: Mutex<()> = Mutex::new(());
 
@@ -32,6 +35,7 @@ enum Kind {
     Choice(&'static [&'static str]),
     Flag,
     Seconds,
+    Integer { min: i64, max: i64 },
 }
 
 #[derive(Clone, Copy)]
@@ -40,6 +44,8 @@ struct Setting<'a> {
     domain: &'a str,
     key: &'static str,
     kind: Kind,
+    mirror_key: Option<&'static str>,
+    min_macos: u32,
 }
 
 macro_rules! setting {
@@ -49,6 +55,28 @@ macro_rules! setting {
             domain: $domain,
             key: $key,
             kind: $kind,
+            mirror_key: None,
+            min_macos: 0,
+        }
+    };
+    ($id:literal, $domain:ident, $key:literal, $kind:expr, mirror: $mirror:literal) => {
+        Setting {
+            id: $id,
+            domain: $domain,
+            key: $key,
+            kind: $kind,
+            mirror_key: Some($mirror),
+            min_macos: 0,
+        }
+    };
+    ($id:literal, $domain:ident, $key:literal, $kind:expr, min_macos: $min:literal) => {
+        Setting {
+            id: $id,
+            domain: $domain,
+            key: $key,
+            kind: $kind,
+            mirror_key: None,
+            min_macos: $min,
         }
     };
 }
@@ -66,7 +94,7 @@ const SCREENSHOT_SETTINGS: [Setting<'static>; 8] = [
     setting!("date", CAPTURE, "include-date", Kind::Flag),
     setting!("thumbnail", CAPTURE, "show-thumbnail", Kind::Flag),
     setting!("cursor", CAPTURE, "showsCursor", Kind::Flag),
-    setting!("hdr", CAPTURE, "captureHDR", Kind::Flag),
+    setting!("hdr", CAPTURE, "captureHDR", Kind::Flag, min_macos: 26),
 ];
 const MODERN_SCREENSHOT_SETTINGS: [Setting<'static>; 8] = {
     let mut settings = SCREENSHOT_SETTINGS;
@@ -78,6 +106,9 @@ const DOCK_SETTINGS: &[Setting<'static>] = &[
     setting!("scroll", DOCK, "scroll-to-open", Kind::Flag),
     setting!("highlight", DOCK, "mouse-over-hilite-stack", Kind::Flag),
     setting!("sizeLock", DOCK, "size-immutable", Kind::Flag),
+    setting!("staticOnly", DOCK, "static-only", Kind::Flag),
+    setting!("dimHidden", DOCK, "showhidden", Kind::Flag),
+    setting!("noBouncing", DOCK, "no-bouncing", Kind::Flag),
     setting!(
         "minimize",
         DOCK,
@@ -87,6 +118,7 @@ const DOCK_SETTINGS: &[Setting<'static>] = &[
     setting!("animation", DOCK, "autohide-time-modifier", Kind::Seconds),
     setting!("delay", DOCK, "autohide-delay", Kind::Seconds),
 ];
+
 const FINDER_SETTINGS: &[Setting<'static>] = &[
     setting!("pathBar", FINDER, "ShowPathbar", Kind::Flag),
     setting!("statusBar", FINDER, "ShowStatusBar", Kind::Flag),
@@ -98,12 +130,100 @@ const FINDER_SETTINGS: &[Setting<'static>] = &[
         "_FXShowPosixPathInTitle",
         Kind::Flag
     ),
+    setting!("showDesktopIcons", FINDER, "CreateDesktop", Kind::Flag),
+    setting!(
+        "searchScope",
+        FINDER,
+        "FXDefaultSearchScope",
+        Kind::Choice(&["SCcf", "SCsp", "SCev"])
+    ),
     setting!("quitFinder", FINDER, "QuitMenuItem", Kind::Flag),
     setting!(
         "preventNetworkStores",
         DESKTOP_SERVICES,
         "DSDontWriteNetworkStores",
         Kind::Flag
+    ),
+    setting!(
+        "preventUsbStores",
+        DESKTOP_SERVICES,
+        "DSDontWriteUSBStores",
+        Kind::Flag
+    ),
+];
+
+const DESKTOP_SETTINGS: &[Setting<'static>] = &[
+    setting!(
+        "tiledWindowMargins",
+        WINDOW_MANAGER,
+        "EnableTiledWindowMargins",
+        Kind::Flag,
+        min_macos: 15
+    ),
+    setting!(
+        "inputIndicator",
+        GLOBAL,
+        "TSMLanguageIndicatorEnabled",
+        Kind::Flag
+    ),
+    setting!(
+        "windowAnimations",
+        GLOBAL,
+        "NSAutomaticWindowAnimationsEnabled",
+        Kind::Flag
+    ),
+    setting!(
+        "bannerTime",
+        NOTIFICATION_CENTER,
+        "bannerTime",
+        Kind::Integer { min: 1, max: 60 }
+    ),
+];
+
+const KEYBOARD_SETTINGS: &[Setting<'static>] = &[
+    setting!(
+        "pressAndHold",
+        GLOBAL,
+        "ApplePressAndHoldEnabled",
+        Kind::Flag
+    ),
+    setting!(
+        "keyRepeat",
+        GLOBAL,
+        "KeyRepeat",
+        Kind::Integer { min: 1, max: 120 }
+    ),
+    setting!(
+        "initialKeyRepeat",
+        GLOBAL,
+        "InitialKeyRepeat",
+        Kind::Integer { min: 10, max: 200 }
+    ),
+    setting!(
+        "savePanelExpanded",
+        GLOBAL,
+        "NSNavPanelExpandedStateForSaveMode",
+        Kind::Flag,
+        mirror: "NSNavPanelExpandedStateForSaveMode2"
+    ),
+    setting!(
+        "printPanelExpanded",
+        GLOBAL,
+        "PMPrintingExpandedStateForPrint",
+        Kind::Flag,
+        mirror: "PMPrintingExpandedStateForPrint2"
+    ),
+    setting!(
+        "saveToCloud",
+        GLOBAL,
+        "NSDocumentSaveNewDocumentsToCloud",
+        Kind::Flag
+    ),
+    setting!(
+        "crashDialog",
+        CRASH_REPORTER,
+        "DialogType",
+        Kind::Choice(&["none", "basic", "developer"])
     ),
 ];
 
@@ -138,6 +258,7 @@ impl Kind {
                     .or_else(|| raw.as_signed_integer().map(|v| v as f64))?;
                 seconds.is_finite().then(|| json!(seconds * 1000.0))
             }
+            Self::Integer { .. } => raw.as_signed_integer().map(|v| json!(v)),
         }
     }
 
@@ -151,6 +272,16 @@ impl Kind {
                 .as_f64()
                 .filter(|v| *v >= 0.0 && v.is_finite())
                 .map(|v| Value::Real(v / 1000.0)),
+            Self::Integer { min, max } => value
+                .as_i64()
+                .or_else(|| {
+                    value
+                        .as_f64()
+                        .filter(|v| v.is_finite() && v.fract() == 0.0)
+                        .map(|v| v as i64)
+                })
+                .filter(|v| (min..=max).contains(v))
+                .map(|v| Value::Integer(v.into())),
             Self::Choice(options) => value
                 .as_str()
                 .filter(|v| options.contains(v))
@@ -169,7 +300,7 @@ impl Kind {
     }
 }
 
-fn read_fields(settings: &[Setting], hdr_available: bool) -> Result<Vec<SettingField>, String> {
+fn read_fields(settings: &[Setting], macos_major: u32) -> Result<Vec<SettingField>, String> {
     let mut domains = BTreeMap::new();
     let mut fields = Vec::with_capacity(settings.len());
     for setting in settings {
@@ -181,7 +312,7 @@ fn read_fields(settings: &[Setting], hdr_available: bool) -> Result<Vec<SettingF
         fields.push(SettingField {
             id: setting.id.to_owned(),
             invalid: raw.is_some() && value.is_none(),
-            available: setting.id != "hdr" || hdr_available,
+            available: setting.min_macos == 0 || macos_major >= setting.min_macos,
             value: value.unwrap_or(JsonValue::Null),
             token: token(raw)?,
         });
@@ -223,11 +354,15 @@ fn plan<'a>(
                     .parse(edit.value)
                     .map_err(|error| format!("{}: {error}", setting.key))?
             };
-            if setting.id == "hdr"
-                && value == Some(Value::Boolean(true))
-                && super::tools::macos_major()? < 26
+            if setting.min_macos > 0
+                && value.is_some()
+                && (setting.id != "hdr" || value == Some(Value::Boolean(true)))
+                && super::tools::macos_major()? < setting.min_macos
             {
-                return Err("HDR capture requires macOS 26 or later".into());
+                return Err(format!(
+                    "This setting requires macOS {} or later",
+                    setting.min_macos
+                ));
             }
             Ok(Change {
                 setting,
@@ -238,28 +373,45 @@ fn plan<'a>(
         .collect()
 }
 
-fn arguments(setting: &Setting, value: Option<&Value>) -> Result<Vec<String>, String> {
+fn arguments_for_key(
+    domain: &str,
+    key: &str,
+    value: Option<&Value>,
+) -> Result<Vec<String>, String> {
     let Some(value) = value else {
-        return Ok(["delete", setting.domain, setting.key]
-            .map(str::to_owned)
-            .to_vec());
+        return Ok(["delete", domain, key].map(str::to_owned).to_vec());
     };
     let (flag, value) = match value {
         Value::String(v) => ("-string", v.clone()),
         Value::Boolean(v) => ("-bool", v.to_string()),
         Value::Real(v) => ("-float", v.to_string()),
         Value::Integer(v) => ("-int", v.to_string()),
-        _ => return Err(format!("Unsupported preference type for {}", setting.key)),
+        _ => return Err(format!("Unsupported preference type for {key}")),
     };
-    let mut args = ["write", setting.domain, setting.key, flag]
-        .map(str::to_owned)
-        .to_vec();
+    let mut args = ["write", domain, key, flag].map(str::to_owned).to_vec();
     args.push(value);
     Ok(args)
 }
 
 fn write(setting: &Setting, value: Option<&Value>) -> Result<(), String> {
-    checked(Command::new("/usr/bin/defaults").args(arguments(setting, value)?)).map(drop)
+    checked(
+        Command::new("/usr/bin/defaults").args(arguments_for_key(
+            setting.domain,
+            setting.key,
+            value,
+        )?),
+    )?;
+    if let Some(mirror) = setting.mirror_key {
+        let should_write =
+            value.is_some() || domain(setting.domain)?.contains_key(mirror);
+        if should_write {
+            checked(
+                Command::new("/usr/bin/defaults")
+                    .args(arguments_for_key(setting.domain, mirror, value)?),
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn command_line(args: Vec<String>) -> String {
@@ -276,6 +428,16 @@ fn command_line(args: Vec<String>) -> String {
         }
     }));
     words.join(" ")
+}
+
+fn preview_command(setting: &Setting, value: Option<&Value>) -> Result<String, String> {
+    let primary = command_line(arguments_for_key(setting.domain, setting.key, value)?);
+    if let Some(mirror) = setting.mirror_key {
+        let secondary = command_line(arguments_for_key(setting.domain, mirror, value)?);
+        Ok(format!("{primary} && {secondary}"))
+    } else {
+        Ok(primary)
+    }
 }
 
 fn existing(setting: &Setting) -> Result<Option<String>, String> {
@@ -366,14 +528,15 @@ fn group(group_id: SettingGroup) -> Result<(&'static [Setting<'static>], Option<
         }
         SettingGroup::Dock => Ok((DOCK_SETTINGS, Some("Dock"))),
         SettingGroup::Finder => Ok((FINDER_SETTINGS, Some("Finder"))),
+        SettingGroup::Desktop => Ok((DESKTOP_SETTINGS, None)),
+        SettingGroup::Keyboard => Ok((KEYBOARD_SETTINGS, None)),
     }
 }
 
 pub(crate) fn read(group_id: SettingGroup) -> Result<Vec<SettingField>, String> {
     let (settings, _) = group(group_id)?;
-    let hdr_available =
-        group_id != SettingGroup::Screenshot || super::tools::macos_major()? >= 26;
-    read_fields(settings, hdr_available)
+    let major = super::tools::macos_major()?;
+    read_fields(settings, major)
 }
 
 pub(crate) fn preview(
@@ -386,7 +549,7 @@ pub(crate) fn preview(
         .into_iter()
         .map(|change| {
             let setting = change.setting;
-            let command = command_line(arguments(setting, change.value.as_ref())?);
+            let command = preview_command(setting, change.value.as_ref())?;
             Ok(ChangePreviewEntry {
                 id: setting.id.to_owned(),
                 domain: setting.domain.to_owned(),
@@ -438,12 +601,16 @@ mod tests {
             id: "path",
             key: "location",
             kind: Kind::Text,
+            mirror_key: None,
+            min_macos: 0,
         };
         let flag = Setting {
             domain,
             id: "flag",
             key: "include-date",
             kind: Kind::Flag,
+            mirror_key: None,
+            min_macos: 0,
         };
         assert_eq!(existing(&flag).unwrap(), None);
         let initial = apply(
@@ -515,5 +682,36 @@ mod tests {
 
         let valid = plan(DOCK_SETTINGS, vec![edit("animation", json!(250.0))]).unwrap();
         assert_eq!(valid[0].value, Some(Value::Real(0.25)));
+    }
+
+    #[test]
+    fn validates_integers_choices_and_mirror_commands() {
+        let edit = |id: &str, value: JsonValue| SettingEdit {
+            id: id.into(),
+            value,
+            expected: None,
+            restore_token: None,
+        };
+
+        assert!(plan(DESKTOP_SETTINGS, vec![edit("bannerTime", json!(0))]).is_err());
+        assert!(plan(DESKTOP_SETTINGS, vec![edit("bannerTime", json!(2.5))]).is_err());
+        let banner = plan(DESKTOP_SETTINGS, vec![edit("bannerTime", json!(5))]).unwrap();
+        assert_eq!(banner[0].value, Some(Value::Integer(5.into())));
+
+        assert!(plan(KEYBOARD_SETTINGS, vec![edit("keyRepeat", json!(0))]).is_err());
+        assert!(plan(KEYBOARD_SETTINGS, vec![edit("initialKeyRepeat", json!(5))]).is_err());
+        assert!(plan(KEYBOARD_SETTINGS, vec![edit("crashDialog", json!("invalid"))]).is_err());
+        assert!(plan(KEYBOARD_SETTINGS, vec![edit("crashDialog", json!("none"))]).is_ok());
+
+        assert!(plan(FINDER_SETTINGS, vec![edit("searchScope", json!("SCcf"))]).is_ok());
+        assert!(plan(FINDER_SETTINGS, vec![edit("searchScope", json!("other"))]).is_err());
+
+        let save_panel = KEYBOARD_SETTINGS
+            .iter()
+            .find(|setting| setting.id == "savePanelExpanded")
+            .unwrap();
+        let command = preview_command(save_panel, Some(&Value::Boolean(true))).unwrap();
+        assert!(command.contains("NSNavPanelExpandedStateForSaveMode"));
+        assert!(command.contains("NSNavPanelExpandedStateForSaveMode2"));
     }
 }

@@ -1,9 +1,12 @@
-import { Image, Text, View, cleanup, nativeComponent, platform, reduceMotion, token, type JSX, type NativeComponentRef } from "nsh";
-import { Button as BaseButton, Dialog, Input, Progress, Radio, RadioGroup, Select, Switch, type SelectItem } from "nsh/base";
+import { Image, Text, View, cleanup, nativeComponent, platform, reduceMotion, signal, token, type JSX, type NativeComponentRef } from "nsh";
+import { Button as BaseButton, Collapsible, Dialog, Input, Progress, Radio, RadioGroup, Select, Switch, type SelectItem } from "nsh/base";
 import { t } from "nsh/i18n";
 import screenshot from "../../assets/icons/screenshot.svg";
 import dock from "../../assets/icons/dock.svg";
 import finder from "../../assets/icons/finder.svg";
+import desktop from "../../assets/icons/desktop.svg";
+import keyboard from "../../assets/icons/keyboard.svg";
+import appearance from "../../assets/icons/appearance.svg";
 import boot from "../../assets/icons/boot.svg";
 import privacy from "../../assets/icons/privacy.svg";
 import apps from "../../assets/icons/apps.svg";
@@ -15,7 +18,7 @@ import chevron from "../../assets/icons/chevron.svg";
 import check from "../../assets/icons/check.svg";
 import { controlMotion, popupEnterExit, popupMotion, pressMotion } from "./theme";
 
-const icons = { screenshot, dock, finder, boot, privacy, apps, folders, sensors, system, settings, chevron, check };
+const icons = { screenshot, dock, finder, desktop, keyboard, appearance, boot, privacy, apps, folders, sensors, system, settings, chevron, check };
 export type IconName = keyof typeof icons;
 
 export function Icon(props: { name: IconName; active?: boolean; tone?: "default" | "active" | "contrast"; size?: number }) {
@@ -199,8 +202,36 @@ export function Confirm(props: {
       {props.children}
       <View class="flex-row justify-end gap-2">
         <Button label={props.cancel} onPress={() => props.onCancel()} />
-        <Button label={props.confirm} variant="primary" onPress={() => props.onConfirm()} />
+        <Button label={props.confirm} variant="primary"
+          testID={props.testID ? `${props.testID}-confirm` : undefined}
+          onPress={() => props.onConfirm()} />
       </View>
     </Dialog>
   );
+}
+
+export function Disclosure(props: {
+  label: string;
+  summary?: string;
+  children: JSX.Element;
+  testID?: string;
+}) {
+  const open = signal(false);
+  return <Collapsible open={open()} reveal content={
+    <View class="gap-2 rounded-lg border border-border bg-muted p-3">{props.children}</View>
+  }>
+    <View class="items-start">
+      <BaseButton testID={props.testID}
+        class={`min-h-8 py-1 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-muted active:opacity-80 focus-visible:ring-2 focus-visible:ring-ring ${controlMotion}`}
+        accessibilityLabel={props.label} onPress={() => open.set(!open())}>
+        <View class={`motion-safe:transition-transform motion-safe:duration-120 ${open() ? "rotate-180" : ""}`}>
+          <Icon name="chevron" />
+        </View>
+        <Text class="text-sm font-medium text-foreground">{props.label}</Text>
+        <If when={props.summary}>
+          <Text class="text-xs text-muted-foreground">{props.summary}</Text>
+        </If>
+      </BaseButton>
+    </View>
+  </Collapsible>;
 }

@@ -5,13 +5,13 @@ use std::{
     process::Command,
 };
 
-use plist::Value;
+use plist::{Dictionary, Value};
 use walkdir::WalkDir;
 
 use super::{
     entity::{
-        AccentColorInfo, AppDetails, ExtractedIcon, FolderId, FolderInfo, IndicatorState,
-        IndicatorStatus, SignatureKind,
+        AccentColorInfo, AppDataLocation, AppDetails, ExtractedIcon, FolderId, FolderInfo,
+        IndicatorState, IndicatorStatus, SignatureKind, TccService,
     },
     util::{checked, run_privileged},
 };
@@ -36,22 +36,72 @@ fn single_component(value: &str, key: &str) -> Result<String, String> {
     }
 }
 
+fn bundle_plist(bundle: &Path) -> Result<Dictionary, String> {
+    Value::from_file(bundle.join("Contents/Info.plist"))
+        .map_err(|err| err.to_string())?
+        .into_dictionary()
+        .ok_or_else(|| "Invalid Info.plist".into())
+}
+
+fn plist_string(plist: &Dictionary, key: &str) -> Option<String> {
+    plist
+        .get(key)
+        .and_then(Value::as_string)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
 fn bundle_value(bundle: &Path, key: &str) -> Result<String, String> {
-    let plist =
-        Value::from_file(bundle.join("Contents/Info.plist")).map_err(|err| err.to_string())?;
+    let plist = bundle_plist(bundle)?;
     let value = plist
-        .as_dictionary()
-        .and_then(|dict| dict.get(key))
+        .get(key)
         .and_then(Value::as_string)
         .ok_or_else(|| format!("Missing or invalid {key}"))?;
     single_component(value, key)
 }
 
+fn is_hardened_runtime(signing_details: &str) -> bool {
+    signing_details.lines().any(|line| {
+        (line.starts_with("CodeDirectory ") || line.contains("flags=")) && line.contains("(runtime)")
+    })
+}
+
+fn parse_entitlements(bytes: &[u8]) -> Vec<String> {
+    if bytes.is_empty() {
+        return Vec::new();
+    }
+    let Ok(Value::Dictionary(dict)) = Value::from_reader(io::Cursor::new(bytes)) else {
+        return Vec::new();
+    };
+    let mut keys: Vec<String> = dict.keys().cloned().collect();
+    keys.sort();
+    keys
+}
+
+fn read_entitlements(bundle: &Path) -> Vec<String> {
+    let Ok(output) = Command::new("/usr/bin/codesign")
+        .args(["-d", "--entitlements", ":-", "--xml"])
+        .arg(bundle)
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    parse_entitlements(&output.stdout)
+}
+
 pub(crate) fn inspect(path: &str) -> Result<AppDetails, String> {
     let bundle = app_bundle(path)?;
-    let executable = bundle
-        .join("Contents/MacOS")
-        .join(bundle_value(&bundle, "CFBundleExecutable")?);
+    let plist = bundle_plist(&bundle)?;
+    let executable_name = plist
+        .get("CFBundleExecutable")
+        .and_then(Value::as_string)
+        .ok_or_else(|| "Missing or invalid CFBundleExecutable".to_owned())
+        .and_then(|value| single_component(value, "CFBundleExecutable"))?;
+    let executable = bundle.join("Contents/MacOS").join(executable_name);
     if !executable.is_file() {
         return Err("The bundle executable is missing".into());
     }
@@ -66,6 +116,8 @@ pub(crate) fn inspect(path: &str) -> Result<AppDetails, String> {
 
     let quarantined = is_quarantined(&bundle)?;
     let (signature, signing_details) = signature(&bundle)?;
+    let hardened_runtime = is_hardened_runtime(&signing_details);
+    let entitlements = read_entitlements(&bundle);
     let name = bundle
         .file_name()
         .unwrap_or_default()
@@ -78,6 +130,10 @@ pub(crate) fn inspect(path: &str) -> Result<AppDetails, String> {
         quarantined,
         signature,
         signing_details,
+        bundle_id: plist_string(&plist, "CFBundleIdentifier"),
+        minimum_system_version: plist_string(&plist, "LSMinimumSystemVersion"),
+        hardened_runtime,
+        entitlements,
     })
 }
 
@@ -123,6 +179,132 @@ pub(crate) fn remove_quarantine(path: &str) -> Result<AppDetails, String> {
         )?;
     }
     inspect(path)
+}
+
+fn validate_bundle_id(bundle_id: &str) -> Result<&str, String> {
+    let valid = !bundle_id.is_empty()
+        && bundle_id.len() <= 255
+        && bundle_id.contains('.')
+        && !bundle_id.starts_with(['.', '-'])
+        && !bundle_id.ends_with(['.', '-'])
+        && !bundle_id.contains("..")
+        && bundle_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'));
+    if valid {
+        Ok(bundle_id)
+    } else {
+        Err("Invalid bundle identifier".into())
+    }
+}
+
+pub(crate) fn reset_app_privacy(bundle_id: &str, service: TccService) -> Result<(), String> {
+    let bundle_id = validate_bundle_id(bundle_id)?;
+    let service = match service {
+        TccService::All => "All",
+        TccService::Camera => "Camera",
+        TccService::Microphone => "Microphone",
+        TccService::ScreenCapture => "ScreenCapture",
+        TccService::Accessibility => "Accessibility",
+    };
+    checked(Command::new("/usr/bin/tccutil").args(["reset", service, bundle_id])).map(drop)
+}
+
+pub(crate) fn resign_adhoc(path: &str) -> Result<AppDetails, String> {
+    let bundle = app_bundle(path)?;
+    checked(
+        Command::new("/usr/bin/codesign")
+            .args(["--force", "--deep", "--sign", "-"])
+            .arg(&bundle),
+    )?;
+    inspect(path)
+}
+
+fn measure_path(path: &Path) -> (u64, bool) {
+    let Ok(meta) = fs::metadata(path) else {
+        return (0, false);
+    };
+    if meta.is_file() {
+        return (meta.len(), true);
+    }
+    let mut bytes = 0u64;
+    let mut complete = true;
+    for entry in WalkDir::new(path) {
+        match entry.and_then(|entry| entry.metadata()) {
+            Ok(metadata) if metadata.is_file() => bytes = bytes.saturating_add(metadata.len()),
+            Ok(_) => {}
+            Err(_) => complete = false,
+        }
+    }
+    (bytes, complete)
+}
+
+pub(crate) fn app_data_locations(bundle_id: &str) -> Result<Vec<AppDataLocation>, String> {
+    let bundle_id = validate_bundle_id(bundle_id)?;
+    let library = home()?.join("Library");
+    let mut locations = Vec::new();
+    for (category, path) in [
+        (
+            "applicationSupport",
+            library.join("Application Support").join(bundle_id),
+        ),
+        (
+            "preferences",
+            library.join("Preferences").join(format!("{bundle_id}.plist")),
+        ),
+        ("caches", library.join("Caches").join(bundle_id)),
+        ("containers", library.join("Containers").join(bundle_id)),
+    ] {
+        if path.try_exists().unwrap_or(false) {
+            let (bytes, complete) = measure_path(&path);
+            locations.push(AppDataLocation {
+                category: category.into(),
+                path: path.to_string_lossy().into_owned(),
+                bytes,
+                complete,
+            });
+        }
+    }
+
+    let launch_agents = library.join("LaunchAgents");
+    if let Ok(entries) = fs::read_dir(launch_agents) {
+        let mut agent_paths: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.contains(bundle_id))
+            })
+            .collect();
+        agent_paths.sort();
+        for path in agent_paths {
+            let (bytes, complete) = measure_path(&path);
+            locations.push(AppDataLocation {
+                category: "launchAgents".into(),
+                path: path.to_string_lossy().into_owned(),
+                bytes,
+                complete,
+            });
+        }
+    }
+    Ok(locations)
+}
+
+pub(crate) fn open_app_data_path(path: &str) -> Result<(), String> {
+    let library = home()?
+        .join("Library")
+        .canonicalize()
+        .map_err(|err| err.to_string())?;
+    let target = Path::new(path);
+    if !target.is_absolute() {
+        return Err("Invalid path".into());
+    }
+    let canonical = target.canonicalize().map_err(|err| err.to_string())?;
+    if !canonical.starts_with(&library) {
+        return Err("Path is outside the user Library folder".into());
+    }
+    checked(Command::new("/usr/bin/open").arg("-R").arg(&canonical)).map(drop)
 }
 
 #[cfg(target_os = "macos")]
@@ -274,6 +456,11 @@ fn folder(id: FolderId) -> Result<PathBuf, String> {
             Ok(home()?
                 .join("Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings"))
         }
+        FolderId::IosBackups => {
+            Ok(home()?.join("Library/Application Support/MobileSync/Backup"))
+        }
+        FolderId::XcodeDerivedData => Ok(home()?.join("Library/Developer/Xcode/DerivedData")),
+        FolderId::CoreSimulator => Ok(home()?.join("Library/Developer/CoreSimulator")),
     }
 }
 
@@ -286,15 +473,7 @@ pub(crate) fn folder_info(id: FolderId) -> Result<FolderInfo, String> {
             complete: false,
         });
     }
-    let mut bytes = 0u64;
-    let mut complete = true;
-    for entry in WalkDir::new(&path) {
-        match entry.and_then(|entry| entry.metadata()) {
-            Ok(metadata) if metadata.is_file() => bytes = bytes.saturating_add(metadata.len()),
-            Ok(_) => {}
-            Err(_) => complete = false,
-        }
-    }
+    let (bytes, complete) = measure_path(&path);
     Ok(FolderInfo {
         path: path.to_string_lossy().into_owned(),
         bytes: Some(bytes),
@@ -503,5 +682,35 @@ mod tests {
         assert!(accent_writes(3, true).is_ok());
         assert!(accent_writes(17, true).is_ok());
         assert!(accent_writes(2, true).is_err());
+    }
+
+    #[test]
+    fn validates_bundle_id_and_parses_entitlements() {
+        assert_eq!(
+            validate_bundle_id("com.cakeal.shellAssistant").unwrap(),
+            "com.cakeal.shellAssistant"
+        );
+        assert!(validate_bundle_id("").is_err());
+        assert!(validate_bundle_id("nodot").is_err());
+        assert!(validate_bundle_id("com..evil").is_err());
+        assert!(validate_bundle_id("com.evil/path").is_err());
+
+        assert!(is_hardened_runtime("CodeDirectory v=20500 size=123 flags=0x10000(runtime)"));
+        assert!(!is_hardened_runtime("CodeDirectory v=20400 size=123 flags=0x2(adhoc)"));
+
+        let xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>com.apple.security.network.client</key><true/>
+  <key>com.apple.security.cs.allow-jit</key><true/>
+</dict></plist>"#;
+        assert_eq!(
+            parse_entitlements(xml),
+            vec![
+                "com.apple.security.cs.allow-jit",
+                "com.apple.security.network.client"
+            ]
+        );
+        assert!(parse_entitlements(b"").is_empty());
     }
 }

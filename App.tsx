@@ -3,6 +3,7 @@ import { Application, Window, titleBar } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import icon from "./assets/icon.png";
 import { AppInspector, createAppInspector } from "./src/pages/app-inspector";
+import { AppearancePage } from "./src/pages/appearance";
 import { ApplicationSettingsPage, createApplicationSettings } from "./src/pages/application-settings";
 import { FoldersPage } from "./src/pages/folders";
 import { createPreferences } from "./src/pages/preference-model";
@@ -15,8 +16,8 @@ import type { SettingGroup } from "nook-native";
 import { NavigationButton } from "./src/ui/controls";
 import { SystemAccentTheme, WindowToolbar, layoutMotion } from "./src/ui/theme";
 
-const preferencePages = ["screenshot", "dock", "finder"] as const;
-const systemPages = [...preferencePages, "boot", "privacy"] as const;
+const preferencePages = ["screenshot", "dock", "finder", "desktop", "keyboard"] as const;
+const systemPages = [...preferencePages, "appearance", "boot", "privacy"] as const;
 const toolPages = ["apps", "folders", "sensors"] as const;
 const utilityPages = ["system", "settings"] as const;
 type PageID = (typeof systemPages | typeof toolPages | typeof utilityPages)[number];
@@ -33,6 +34,8 @@ function App(props: { focus: number }) {
     screenshot: createPreferences("screenshot"),
     dock: createPreferences("dock"),
     finder: createPreferences("finder"),
+    desktop: createPreferences("desktop"),
+    keyboard: createPreferences("keyboard"),
   };
   const inspector = createAppInspector();
   const settings = createApplicationSettings();
@@ -88,6 +91,7 @@ function App(props: { focus: number }) {
       <Each of={preferencePages}>{id =>
         <If when={current() === id()}><PreferencesPage group={id()} model={preferences[id()]} /></If>
       }</Each>
+      <If when={current() === "appearance"}><AppearancePage /></If>
       <If when={current() === "boot"}><StartupPage focus={props.focus} /></If>
       <If when={current() === "privacy"}><PrivacyPage /></If>
       <If when={current() === "apps"}><AppInspector inspector={inspector} /></If>

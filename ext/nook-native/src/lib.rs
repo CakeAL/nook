@@ -22,10 +22,10 @@ fn macos_components(components: &nsh_platform_macos::Components) {
 use api::{
     boot,
     entity::{
-        AccentColorInfo, AppDetails, BootAction, BootOptions, ChangeOutcome, ChangePlan,
-        ExtractedIcon, FolderId, FolderInfo, IndicatorStatus, LegacyPreferences,
+        AccentColorInfo, AppDataLocation, AppDetails, BootAction, BootOptions, ChangeOutcome,
+        ChangePlan, ExtractedIcon, FolderId, FolderInfo, IndicatorStatus, LegacyPreferences,
         MenuBarSpacingStatus, ReleaseInfo, SensorSnapshot, SettingEdit, SettingField,
-        SettingGroup, SpacingChoice, SpacingHostValues, SystemInfo,
+        SettingGroup, SpacingChoice, SpacingHostValues, SystemInfo, TccService,
     },
     menu_spacing, settings, system, tools, updater,
 };
@@ -139,6 +139,26 @@ impl Mac {
     /// Copies the app's ICNS and converts it to an iconset in Downloads.
     pub async fn extract_icon(path: String) -> Result<ExtractedIcon, String> {
         work(move || tools::extract_icon(&path)).await
+    }
+
+    /// Resets macOS TCC privacy permissions for the specified bundle identifier.
+    pub async fn reset_app_privacy(bundle_id: String, service: TccService) -> Result<(), String> {
+        work(move || tools::reset_app_privacy(&bundle_id, service)).await
+    }
+
+    /// Applies an ad-hoc deep signature to the selected app bundle and re-inspects it.
+    pub async fn resign_adhoc(path: String) -> Result<AppDetails, String> {
+        work(move || tools::resign_adhoc(&path)).await
+    }
+
+    /// Lists existing user Library locations associated with the bundle identifier.
+    pub async fn app_data_locations(bundle_id: String) -> Result<Vec<AppDataLocation>, String> {
+        work(move || tools::app_data_locations(&bundle_id)).await
+    }
+
+    /// Reveals a user Library file or directory in Finder.
+    pub async fn open_app_data_path(path: String) -> Result<(), String> {
+        work(move || tools::open_app_data_path(&path)).await
     }
 
     /// Reads a known system folder and measures its accessible contents.

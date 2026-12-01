@@ -65,23 +65,99 @@ test("app inspector shows details and removes quarantine for unsigned apps", asy
     quarantined: true,
     signature: "unsigned",
     signingDetails: "Sample.app: code object is not signed at all",
+    bundleId: "com.example.sample",
+    minimumSystemVersion: "14.0",
+    hardenedRuntime: false,
+    entitlements: ["com.apple.security.network.client"],
   };
+  let resigned = false;
+  let resetArgs: [string, string] | null = null;
   const app = await open("./App.tsx", { width: 800, height: 600, platform: "linux", modules: {
     [native]: {
       "Mac.latestApp": async () => sample,
       "Mac.legacyPreferences": { mode: "system", locale: "en" },
       "Mac.checkUpdate": null,
+      "Mac.appDataLocations": async () => [{
+        category: "applicationSupport",
+        path: "/Users/tester/Library/Application Support/com.example.sample",
+        bytes: 4096,
+        complete: true,
+      }],
       "Mac.removeQuarantine": async (path: string) => {
         expect(path).toBe("/Applications/Sample.app");
         return { ...sample, quarantined: false };
       },
+      "Mac.resignAdhoc": async (path: string) => {
+        expect(path).toBe("/Applications/Sample.app");
+        resigned = true;
+        return { ...sample, quarantined: false, signature: "adHoc" };
+      },
+      "Mac.resetAppPrivacy": async (bundleId: string, service: string) => {
+        resetArgs = [bundleId, service];
+      },
     },
   } });
   await app.waitFor("text:Sample.app");
+  await app.waitFor("text:com.example.sample");
   await app.waitFor("text:arm64, x86_64");
+  await app.waitUntil(() => app.texts().some(text => text.includes("4.0 KiB")));
+  await app.press("id:show-entitlements");
+  await app.waitFor("text:com.apple.security.network.client");
   await app.press("id:bypass-signature");
   await app.waitFor("text:App quarantine removed.");
   await app.waitFor("text:Absent");
+  await app.press("id:resign-adhoc");
+  await app.waitFor("id:resign-dialog");
+  await app.press("id:resign-dialog-confirm");
+  await app.waitFor("text:App re-signed with an ad-hoc signature.");
+  expect(resigned).toBe(true);
+  await app.press("id:reset-tcc");
+  await app.waitFor("id:tcc-dialog");
+  await app.press("id:tcc-dialog-confirm");
+  await app.waitFor("text:Privacy permissions reset.");
+  expect(resetArgs).toEqual(["com.example.sample", "all"]);
+});
+
+test("keyboard preferences support mirror panel keys and integer edits", async () => {
+  const fields = ["pressAndHold", "keyRepeat", "initialKeyRepeat", "savePanelExpanded", "printPanelExpanded", "saveToCloud", "crashDialog"]
+    .map(id => ({ id, value: null as boolean | number | null, token: null as string | null, invalid: false, available: true }));
+  let applied = false;
+  const app = await open("./App.tsx", { width: 800, height: 600, platform: "linux", modules: {
+    [native]: {
+      "Mac.latestApp": null,
+      "Mac.legacyPreferences": { mode: "system", locale: "en" },
+      "Mac.checkUpdate": null,
+      "Mac.readSettings": async () => fields,
+      "Mac.previewChanges": async (_group: string, edits: unknown) => {
+        expect(edits).toEqual([{ id: "savePanelExpanded", value: true, expected: null }]);
+        return {
+          entries: [{
+            id: "savePanelExpanded",
+            domain: "NSGlobalDomain",
+            key: "NSNavPanelExpandedStateForSaveMode",
+            value: true,
+            command: "/usr/bin/defaults write NSGlobalDomain NSNavPanelExpandedStateForSaveMode -bool true && /usr/bin/defaults write NSGlobalDomain NSNavPanelExpandedStateForSaveMode2 -bool true",
+          }],
+          refresh: null,
+        };
+      },
+      "Mac.applyChanges": async (group: string) => {
+        expect(group).toBe("keyboard");
+        applied = true;
+        return { results: [{ id: "savePanelExpanded", status: "saved", after: "true", error: null }], refreshError: null };
+      },
+    },
+  } });
+  await app.waitFor("id:nav-keyboard");
+  await app.press("id:nav-keyboard");
+  await app.waitFor("id:pref-savePanelExpanded");
+  await app.press("id:pref-savePanelExpanded");
+  await app.waitFor("id:apply-changes");
+  await app.press("id:show-commands");
+  await app.waitUntil(() => app.texts().some(text => text.includes("NSNavPanelExpandedStateForSaveMode2")));
+  await app.press("id:apply-changes");
+  await app.waitFor("text:Changes saved.");
+  expect(applied).toBe(true);
 });
 
 test("startup options surface authorization cancellation without corrupting state", async () => {
@@ -153,4 +229,31 @@ test("system info and macOS built-in sensors render typed data", async () => {
   await app.press("id:nav-sensors");
   await app.waitFor("text:112°");
   await app.waitFor("text:345.6 lx");
+});
+
+test("folders and appearance are separate navigation pages", async () => {
+  const app = await open("./App.tsx", { width: 800, height: 600, platform: "linux", modules: {
+    [native]: {
+      "Mac.latestApp": null,
+      "Mac.legacyPreferences": { mode: "system", locale: "en" },
+      "Mac.checkUpdate": null,
+      "Mac.folderInfo": async (id: string) => ({
+        path: `/tmp/${id}`,
+        bytes: 2048,
+        complete: true,
+      }),
+      "Mac.accentColor": async () => ({
+        number: -2,
+        hardware: false,
+        command: "/usr/bin/defaults write -g AppleAccentColor -int -2",
+      }),
+    },
+  } });
+  await app.waitFor("id:nav-folders");
+  await app.press("id:nav-folders");
+  await app.waitFor("text:Wallpapers");
+  expect(app.shows("id:accent-system--2")).toBe(false);
+  await app.press("id:nav-appearance");
+  await app.waitFor("id:accent-system--2");
+  expect(app.shows("text:Wallpapers")).toBe(false);
 });

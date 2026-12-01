@@ -9,6 +9,10 @@ pub enum SettingGroup {
     Dock,
     /// Finder and desktop services preferences.
     Finder,
+    /// Desktop window management, input indicator, and notification preferences.
+    Desktop,
+    /// Keyboard repeat, dialog panel expansion, and crash reporting preferences.
+    Keyboard,
 }
 
 /// Outcome status for a single preference edit.
@@ -94,6 +98,27 @@ pub enum FolderId {
     Dynamic,
     /// Voice Memos recordings directory.
     Recordings,
+    /// Local iPhone and iPad backup directory.
+    IosBackups,
+    /// Xcode DerivedData build cache directory.
+    XcodeDerivedData,
+    /// CoreSimulator device images and data directory.
+    CoreSimulator,
+}
+
+/// macOS TCC privacy service categories for `tccutil reset`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum TccService {
+    /// Reset all privacy permissions for the app.
+    All,
+    /// Camera access permission.
+    Camera,
+    /// Microphone access permission.
+    Microphone,
+    /// Screen recording permission.
+    ScreenCapture,
+    /// Accessibility control permission.
+    Accessibility,
 }
 
 /// Stored preference field state and optimistic concurrency token.
@@ -268,6 +293,27 @@ pub struct AppDetails {
     pub signature: SignatureKind,
     /// Raw `codesign` diagnostic details.
     pub signing_details: String,
+    /// Application bundle identifier (`CFBundleIdentifier`), when present.
+    pub bundle_id: Option<String>,
+    /// Minimum supported macOS version (`LSMinimumSystemVersion`), when present.
+    pub minimum_system_version: Option<String>,
+    /// Whether Hardened Runtime is enabled on the code signature.
+    pub hardened_runtime: bool,
+    /// Sorted entitlement keys declared by the code signature.
+    pub entitlements: Vec<String>,
+}
+
+/// Existing user Library directory or file associated with an app bundle ID.
+#[derive(Debug, Clone, JsObject)]
+pub struct AppDataLocation {
+    /// Library category key (`applicationSupport`, `preferences`, `caches`, `containers`, `launchAgents`).
+    pub category: String,
+    /// Full path on disk.
+    pub path: String,
+    /// Accessible byte size on disk.
+    pub bytes: u64,
+    /// Whether all nested entries were readable without errors.
+    pub complete: bool,
 }
 
 /// Paths created in Downloads when extracting an app icon.

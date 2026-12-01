@@ -13,21 +13,24 @@ type FieldSpec = {
   kind: "flag" | "choice" | "text" | "number" | "path";
   fallback?: boolean;
   choices?: string[];
+  defaultChoice?: string;
+  choiceLabels?: Record<string, string>;
   detail?: string;
+  unavailableDetail?: string;
 };
 const specs: Record<SettingGroup, { title: string; fields: FieldSpec[] }[]> = {
   screenshot: [
     { title: "saving", fields: [
       { id: "location", kind: "path" },
       { id: "name", kind: "text" },
-      { id: "format", kind: "choice", choices: ["png", "jpg", "bmp", "gif", "pdf", "tiff", "heic"] },
+      { id: "format", kind: "choice", defaultChoice: "png", choices: ["png", "jpg", "bmp", "gif", "pdf", "tiff", "heic"] },
     ] },
     { title: "capture", fields: [
       { id: "shadow", kind: "flag", fallback: false },
       { id: "date", kind: "flag", fallback: true },
       { id: "thumbnail", kind: "flag", fallback: true },
       { id: "cursor", kind: "flag", fallback: false },
-      { id: "hdr", kind: "flag", fallback: false, detail: "hdrNote" },
+      { id: "hdr", kind: "flag", fallback: false, detail: "hdrNote", unavailableDetail: "hdrUnavailable" },
     ] },
   ],
   dock: [
@@ -35,7 +38,10 @@ const specs: Record<SettingGroup, { title: string; fields: FieldSpec[] }[]> = {
       { id: "scroll", kind: "flag", fallback: false },
       { id: "highlight", kind: "flag", fallback: false },
       { id: "sizeLock", kind: "flag", fallback: false },
-      { id: "minimize", kind: "choice", choices: ["genie", "scale", "suck"] },
+      { id: "staticOnly", kind: "flag", fallback: false },
+      { id: "dimHidden", kind: "flag", fallback: false },
+      { id: "noBouncing", kind: "flag", fallback: false },
+      { id: "minimize", kind: "choice", defaultChoice: "genie", choices: ["genie", "scale", "suck"] },
     ] },
     { title: "autoHide", fields: [
       { id: "animation", kind: "number" },
@@ -49,10 +55,50 @@ const specs: Record<SettingGroup, { title: string; fields: FieldSpec[] }[]> = {
       { id: "statusBar", kind: "flag", fallback: false },
       { id: "extensions", kind: "flag", fallback: false },
       { id: "hiddenFiles", kind: "flag", fallback: false },
+      { id: "showDesktopIcons", kind: "flag", fallback: true },
+      {
+        id: "searchScope",
+        kind: "choice",
+        defaultChoice: "SCev",
+        choices: ["SCcf", "SCsp", "SCev"],
+        choiceLabels: { SCcf: "searchCurrentFolder", SCsp: "searchPreviousScope", SCev: "searchThisMac" },
+      },
     ] },
     { title: "behavior", fields: [
       { id: "quitFinder", kind: "flag", fallback: false },
       { id: "preventNetworkStores", kind: "flag", fallback: false, detail: "networkStoresNote" },
+      { id: "preventUsbStores", kind: "flag", fallback: false },
+    ] },
+  ],
+  desktop: [
+    { title: "windows", fields: [
+      { id: "tiledWindowMargins", kind: "flag", fallback: true, detail: "tiledWindowMarginsNote", unavailableDetail: "macos15Unavailable" },
+      { id: "inputIndicator", kind: "flag", fallback: true, detail: "inputIndicatorNote" },
+      { id: "windowAnimations", kind: "flag", fallback: true, detail: "windowAnimationsNote" },
+    ] },
+    { title: "notifications", fields: [
+      { id: "bannerTime", kind: "number", detail: "bannerTimeNote" },
+    ] },
+  ],
+  keyboard: [
+    { title: "typing", fields: [
+      { id: "pressAndHold", kind: "flag", fallback: true, detail: "pressAndHoldNote" },
+      { id: "keyRepeat", kind: "number", detail: "keyRepeatNote" },
+      { id: "initialKeyRepeat", kind: "number", detail: "initialKeyRepeatNote" },
+    ] },
+    { title: "panels", fields: [
+      { id: "savePanelExpanded", kind: "flag", fallback: false },
+      { id: "printPanelExpanded", kind: "flag", fallback: false },
+      { id: "saveToCloud", kind: "flag", fallback: true, detail: "saveToCloudNote" },
+    ] },
+    { title: "crashReporting", fields: [
+      {
+        id: "crashDialog",
+        kind: "choice",
+        defaultChoice: "basic",
+        choices: ["none", "basic", "developer"],
+        choiceLabels: { none: "crashNone", basic: "crashBasic", developer: "crashDeveloper" },
+      },
     ] },
   ],
 };
@@ -75,7 +121,10 @@ function PreferenceRow(props: { spec: FieldSpec; model: Preferences; last: boole
     const label = data?.invalid ? t("invalid") :
       props.model.conflict(props.spec.id) ? `${t("current")} · ${valueLabel(data?.value as Value ?? null)}. ${t("conflict")}` :
       data?.value === null && !draft() && (props.spec.kind === "path" || props.spec.kind === "flag") ? t("default") : "";
-    return [label, props.spec.detail ? t(data?.available === false ? "hdrUnavailable" : props.spec.detail) : "", chooserError()].filter(Boolean).join(" · ");
+    const note = data?.available === false
+      ? t(props.spec.unavailableDetail ?? "hdrUnavailable")
+      : props.spec.detail ? t(props.spec.detail) : "";
+    return [label, note, chooserError()].filter(Boolean).join(" · ");
   };
 
   async function choose() {
@@ -98,10 +147,14 @@ function PreferenceRow(props: { spec: FieldSpec; model: Preferences; last: boole
         disabled={disabled()} testID={`pref-${props.spec.id}`} onChange={next => props.model.stage(props.spec.id, next)} />;
     }
     if (props.spec.kind === "choice") {
-      return <Segments label={t(props.spec.id)} value={String(value() ?? (props.spec.id === "format" ? "png" : "genie"))}
+      return <Segments label={t(props.spec.id)} value={String(value() ?? props.spec.defaultChoice ?? props.spec.choices![0])}
         testID={`pref-${props.spec.id}`}
         disabled={disabled()}
-        items={props.spec.choices!.map(choice => ({ value: choice, title: props.spec.id === "format" ? choice.toUpperCase() : t(choice) }))}
+        items={props.spec.choices!.map(choice => ({
+          value: choice,
+          title: props.spec.choiceLabels ? t(props.spec.choiceLabels[choice]) :
+            props.spec.id === "format" ? choice.toUpperCase() : t(choice),
+        }))}
         onChange={next => props.model.stage(props.spec.id, next)} />;
     }
     if (props.spec.kind === "path") {

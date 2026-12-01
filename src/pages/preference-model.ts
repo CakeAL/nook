@@ -13,6 +13,8 @@ import { layoutMotion } from "../ui/theme";
 export type Value = string | boolean | number | null;
 type Fields = Record<string, SettingField>;
 interface Draft extends SettingEdit { original: Value }
+const numericFields = new Set(["animation", "delay", "bannerTime", "keyRepeat", "initialKeyRepeat"]);
+const integerFields = new Set(["bannerTime", "keyRepeat", "initialKeyRepeat"]);
 
 export function createPreferences(group: SettingGroup) {
   const fields = signal<Fields | null>(null);
@@ -49,8 +51,8 @@ export function createPreferences(group: SettingGroup) {
   }
 
   function stage(id: string, value: Value) {
-    if ((id === "animation" || id === "delay") && typeof value === "string" && !value.trim()) value = null;
-    const comparable = (id === "animation" || id === "delay") && typeof value === "string" ? Number(value) : value;
+    if (numericFields.has(id) && typeof value === "string" && !value.trim()) value = null;
+    const comparable = numericFields.has(id) && typeof value === "string" ? Number(value) : value;
     const current = fields()?.[id];
     if (!current || current.invalid || busy()) return;
     const existing = drafts()[id];
@@ -104,10 +106,14 @@ export function createPreferences(group: SettingGroup) {
 
   function edits(): SettingEdit[] {
     return Object.values(drafts()).map(draft => {
-      if (draft.id === "animation" || draft.id === "delay") {
-        if (typeof draft.value === "string" && draft.value.trim() &&
-            (!Number.isFinite(Number(draft.value)) || Number(draft.value) < 0)) {
-          throw new Error(t("invalidEdit"));
+      if (numericFields.has(draft.id)) {
+        if (typeof draft.value === "string" && draft.value.trim()) {
+          const parsed = Number(draft.value);
+          if (integerFields.has(draft.id)) {
+            if (!Number.isInteger(parsed) || parsed < 1) throw new Error(t("invalidInteger"));
+          } else if (!Number.isFinite(parsed) || parsed < 0) {
+            throw new Error(t("invalidEdit"));
+          }
         }
         return { id: draft.id, expected: draft.expected, value: draft.value === null ? null : Number(draft.value) };
       }
