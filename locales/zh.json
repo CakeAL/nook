@@ -89,7 +89,7 @@
   "indicatorRestart": "隐藏后请重启 Mac 验证效果。修改时，macOS 会请求管理员授权。",
   "indicatorUnavailable": "此 macOS 版本未提供该设置。",
   "indicator": "应用控制指示器",
-  "indicatorAbout": "应用通过“系统与 App 保护覆盖”控制另一个应用时，macOS 会在菜单栏显示此指示器。",
+  "indicatorAbout": "应用通过“系统与 App 保护覆盖”控制另一个应用时，macOS 会在菜单栏显示此指示器。隐藏功能适用于 macOS 27.3 及以上。",
   "indicatorShown": "配置为显示",
   "indicatorHidden": "配置为隐藏",
   "osBuild": "macOS 构建",
