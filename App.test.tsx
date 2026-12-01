@@ -42,3 +42,17 @@ test("shows commands and applies a screenshot draft without writing user prefere
   await app.waitFor("text:Changes saved.");
   expect(applied).toBe(true);
 });
+
+test("closing the last macOS window quits the app", async () => {
+  const app = await open("./App.tsx", { width: 800, height: 600, platform: "macos", modules: {
+    [native]: {
+      "Mac.latestApp": null,
+      "Mac.legacyPreferences": ["system", "en"],
+      "Mac.checkUpdate": null,
+    },
+  } });
+  await app.waitFor("id:select-app");
+  expect(app.quit()).toBe(false);
+  await app.window("main").pressClose();
+  expect(app.quit()).toBe(true);
+});
