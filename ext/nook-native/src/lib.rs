@@ -108,9 +108,18 @@ impl Mac {
         work(tools::privacy_settings).await
     }
 
-    /// Writes a system or simulated hardware accent color for the current user.
-    pub async fn set_accent_color(number: i32, hardware: bool) -> Result<(), String> {
-        work(move || tools::accent_color(number, hardware)).await
+    /// Reads the current system or simulated hardware accent color.
+    pub async fn accent_color() -> Result<JsonValue, String> {
+        work(tools::read_accent_color).await
+    }
+
+    /// Writes and reads back the current user's accent color.
+    pub async fn set_accent_color(number: i32, hardware: bool) -> Result<JsonValue, String> {
+        work(move || {
+            tools::accent_color(number, hardware)?;
+            tools::read_accent_color()
+        })
+        .await
     }
 
     /// Reads startup preferences and the automatic startup availability.

@@ -110,6 +110,7 @@
   "notFound": "Folder unavailable",
   "partialSize": "Accessible contents only",
   "accent": "Accent color",
+  "systemColors": "System colors",
   "host": "Host name",
   "user": "User",
   "cpu": "Processor",

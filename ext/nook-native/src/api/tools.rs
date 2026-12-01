@@ -179,6 +179,27 @@ pub(crate) fn privacy_settings() -> Result<(), String> {
     .map(drop)
 }
 
+pub(crate) fn read_accent_color() -> Result<Json, String> {
+    let values = super::settings::domain("NSGlobalDomain")?;
+    let hardware = values
+        .get("NSColorSimulateHardwareAccent")
+        .and_then(Value::as_boolean)
+        == Some(true);
+    if hardware
+        && let Some(number) = values
+            .get("NSColorSimulatedHardwareEnclosureNumber")
+            .and_then(Value::as_signed_integer)
+        && (3..=17).contains(&number)
+    {
+        return Ok(json!({ "number": number, "hardware": true }));
+    }
+    let number = values
+        .get("AppleAccentColor")
+        .and_then(Value::as_signed_integer)
+        .unwrap_or(-2);
+    Ok(json!({ "number": number, "hardware": false }))
+}
+
 pub(crate) fn accent_color(number: i32, hardware: bool) -> Result<(), String> {
     fn write(key: &str, flag: &str, value: &str) -> Result<(), String> {
         checked(Command::new("/usr/bin/defaults").args(["write", "-g", key, flag, value])).map(drop)

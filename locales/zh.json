@@ -110,6 +110,7 @@
   "notFound": "目录不可用",
   "partialSize": "仅统计可访问内容",
   "accent": "强调色",
+  "systemColors": "系统颜色",
   "host": "主机名",
   "user": "用户",
   "cpu": "处理器",

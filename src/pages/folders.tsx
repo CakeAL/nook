@@ -1,22 +1,32 @@
-import { signal, View } from "nsh";
+import { announce, cleanup, signal, Text, View } from "nsh";
+import { Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Mac } from "nook-native";
-import { Button, Choice } from "../ui/controls";
+import { Button } from "../ui/controls";
 import { Group, Note, PageScroll, Row } from "../ui/layout";
 import { layoutMotion } from "../ui/theme";
 import { message } from "./preference-model";
 import { size } from "./system";
 
 const folderIDs = ["wallpapers", "dynamic", "recordings"];
+const imacColors = [
+  ["yellow", "#E3A024"], ["green", "#2E676B"], ["blue", "#3D637D"],
+  ["red", "#CC3338"], ["purple", "#484D7C"], ["orange", "#BD542D"],
+] as const;
 const accentGroups = [
-  { id: "themeSystem", options: [
-    [-2, "multicolor"], [0, "red"], [1, "orange"], [2, "yellow"], [3, "green"],
-    [4, "blue"], [5, "purple"], [6, "pink"], [-1, "graphite"],
+  { name: "systemColors", hardware: false, colors: [
+    [-2, "multicolor", "#007AFF"], [4, "blue", "#007AFF"], [5, "purple", "#953D96"],
+    [6, "pink", "#F74F9E"], [0, "red", "#E0383E"], [1, "orange", "#F7821B"],
+    [2, "yellow", "#FFC726"], [3, "green", "#62BA46"], [-1, "graphite", "#989898"],
   ] as const },
-  { id: "iMac 2021", options: [[3, "yellow"], [4, "green"], [5, "blue"], [6, "pink"], [7, "purple"], [8, "orange"]] as const },
-  { id: "iMac 2024", options: [[9, "yellow"], [10, "green"], [11, "blue"], [12, "pink"], [13, "purple"], [14, "orange"]] as const },
-  { id: "MacBook Neo", options: [[15, "indigo"], [16, "citrus"], [17, "blush"]] as const },
+  { name: "iMac 2021", hardware: true, colors: imacColors.map(([name, color], i) => [i + 3, name, color] as const) },
+  { name: "iMac 2024", hardware: true, colors: imacColors.map(([name, color], i) => [i + 9, name, color] as const) },
+  { name: "MacBook Neo", hardware: true, colors: [
+    [15, "indigo", "#98A8D9"], [16, "citrus", "#B5D65A"], [17, "blush", "#FF7F99"],
+  ] as const },
 ];
+const multicolor = "linear-gradient(135deg, #F74F9E, #F7821B, #FFC726, #62BA46, #007AFF, #953D96)";
+type Accent = { number: number; hardware: boolean };
 
 interface Folder { path: string; bytes: number | null; complete: boolean }
 
@@ -60,42 +70,79 @@ function FolderRow(props: { id: string; last: boolean }) {
   </Row>;
 }
 
-export function FoldersPage() {
-  const selection = signal<{ group: number; number: string } | null>(null);
+function AccentPalette() {
+  const selection = signal<Accent | null>(null);
   const status = signal("");
   const error = signal("");
   const busy = signal(false);
-  async function apply() {
-    const current = selection();
-    if (!current || busy()) return;
+  // Keep the pending write across navigation, and suppress updates to a closed page.
+  let active = true;
+  let editing = false;
+  cleanup(() => { active = false; });
+  void Mac.accentColor().then(value => {
+    if (active && !editing) selection.set(value as Accent);
+  }).catch(failure => {
+    if (active && !editing) error.set(message(failure));
+  });
+
+  async function apply(number: number, hardware: boolean) {
+    if (busy()) return;
+    editing = true;
     busy.set(true);
     error.set("");
     status.set("");
     try {
-      await Mac.setAccentColor(Number(current.number), current.group !== 0);
-      status.set("applied");
+      const current = await Mac.setAccentColor(number, hardware) as Accent;
+      if (!active) return;
+      selection.set(current);
+      status.set(t("applied"));
+      announce(t("applied"));
     } catch (failure) {
+      if (!active) return;
       error.set(message(failure));
     } finally {
-      busy.set(false);
+      if (active) busy.set(false);
     }
   }
+
+  return <Group title={t("accent")} detail={t("restartNote")}>
+    <Each of={accentGroups} key={group => group.name}>{(group, index) => {
+      const label = () => group().hardware ? group().name : t(group().name);
+      return <View class={`gap-2 px-4 py-3 ${index() === accentGroups.length - 1 ? "" : "border-b border-border"}`}>
+        <Text class="text-xs font-medium text-muted-foreground">{label()}</Text>
+        <RadioGroup class="flex-row flex-wrap gap-2" accessibilityLabel={label()}>
+          <Each of={group().colors} key={color => color[0]}>{item => {
+            const checked = () => selection()?.number === item()[0] && selection()?.hardware === group().hardware;
+            return <Radio class="size-11 shrink-0 items-center justify-center rounded-xl border-2 border-transparent checked:border-ring hover:bg-muted active:opacity-75 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70"
+              checked={checked()} disabled={busy()} accessibilityLabel={t(item()[1])}
+              tooltip={<Text class="text-xs text-popover-foreground">{t(item()[1])}</Text>}
+              testID={`accent-${group().hardware ? "hardware" : "system"}-${item()[0]}`}
+              onChange={() => void apply(item()[0], group().hardware)}>
+              <View class="size-9 items-center justify-center rounded-lg border border-black/15"
+                style={{ backgroundColor: item()[2], backgroundImage: item()[0] === -2 ? multicolor : undefined }}>
+                <If when={checked()}>
+                  <View class="size-5 items-center justify-center rounded-full bg-black/60">
+                    <Text class="text-xs font-semibold text-white">✓</Text>
+                  </View>
+                </If>
+              </View>
+            </Radio>;
+          }}</Each>
+        </RadioGroup>
+        <If when={index() === 2}><Text class="text-xs text-muted-foreground">{t("imacNote")}</Text></If>
+      </View>;
+    }}</Each>
+    <If when={error() || status()}>
+      <View class="border-t border-border px-4 py-2"><Note message={error() || status()} error={!!error()} /></View>
+    </If>
+  </Group>;
+}
+
+export function FoldersPage() {
   return <PageScroll>
     <Group title={t("folderLocations")}>
       <Each of={folderIDs}>{(id, index) => <FolderRow id={id()} last={index() === folderIDs.length - 1} />}</Each>
     </Group>
-    <Group title={t("accent")} detail={t("restartNote")}>
-      <Each of={accentGroups} key={group => group.id}>{(group, index) =>
-        <Row label={index() === 0 ? t(group().id) : group().id} detail={index() === 2 ? t("imacNote") : undefined} last={index() === accentGroups.length - 1}>
-          <Choice label={index() === 0 ? t(group().id) : group().id} value={selection()?.group === index() ? selection()!.number : null}
-            placeholder={t("choose")} disabled={busy()} items={group().options.map(([number, name]) => ({ value: String(number), title: t(name) }))}
-            onChange={number => { selection.set({ group: index(), number }); status.set(""); }} />
-        </Row>
-      }</Each>
-    </Group>
-    <View class="flex-row items-center justify-between gap-2">
-      <Note message={error() || (status() ? t(status()) : "")} error={!!error()} />
-      <Button label={t(busy() ? "applying" : "apply")} variant="primary" disabled={!selection() || busy()} onPress={() => void apply()} />
-    </View>
+    <AccentPalette />
   </PageScroll>;
 }
