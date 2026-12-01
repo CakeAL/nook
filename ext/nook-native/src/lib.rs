@@ -78,9 +78,21 @@ impl Mac {
 
     /// Opens a native picker for an app bundle or directory.
     pub async fn choose_path(directory: bool) -> Result<Option<String>, String> {
-        run_on_main_thread(move || tools::choose_path(directory))
+        let (sender, result) = futures_channel::oneshot::channel();
+        run_on_main_thread(move || tools::begin_choose_path(directory, sender))
             .await
-            .map_err(|err| err.to_string())?
+            .map_err(|err| err.to_string())??;
+        result.await.map_err(|err| err.to_string())?
+    }
+
+    /// Inspects the most recently added app in either Applications folder.
+    pub async fn latest_app() -> Result<JsonValue, String> {
+        work(tools::latest_app).await
+    }
+
+    /// Removes quarantine from the selected unsigned bundle.
+    pub async fn remove_quarantine(path: String) -> Result<JsonValue, String> {
+        work(move || tools::remove_quarantine(&path)).await
     }
 
     /// Inspects the architecture, quarantine attribute and signature of an app.

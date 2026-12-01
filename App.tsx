@@ -2,7 +2,7 @@ import { effect, Image, mount, Scroll, signal, Text, untracked, View } from "nsh
 import { Window, titleBar } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import icon from "./assets/icon.png";
-import { AppInspector } from "./src/pages/app-inspector";
+import { AppInspector, createAppInspector } from "./src/pages/app-inspector";
 import { ApplicationSettingsPage, createApplicationSettings } from "./src/pages/application-settings";
 import { FoldersPage } from "./src/pages/folders";
 import { createPreferences, type GroupID } from "./src/pages/preference-model";
@@ -24,12 +24,13 @@ function isPreference(page: PageID): page is GroupID {
 }
 
 function App(props: { focus: number }) {
-  const current = signal<PageID>("screenshot");
+  const current = signal<PageID>("apps");
   const preferences = {
     screenshot: createPreferences("screenshot"),
     dock: createPreferences("dock"),
     finder: createPreferences("finder"),
   };
+  const inspector = createAppInspector();
   const settings = createApplicationSettings();
   void settings.load();
   void settings.checkUpdate();
@@ -61,12 +62,12 @@ function App(props: { focus: number }) {
       </View>
       <Scroll class="flex-1 min-h-0" contentClass="px-2.5 pb-3 gap-4">
         <View class="gap-0.5">
-          <Text class="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">{t("preferences")}</Text>
-          <Each of={systemPages}>{id => <Nav id={id()} />}</Each>
-        </View>
-        <View class="gap-0.5">
           <Text class="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">{t("tools")}</Text>
           <Each of={toolPages}>{id => <Nav id={id()} />}</Each>
+        </View>
+        <View class="gap-0.5">
+          <Text class="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">{t("preferences")}</Text>
+          <Each of={systemPages}>{id => <Nav id={id()} />}</Each>
         </View>
       </Scroll>
       <View class="px-2.5 py-2 border-t border-border">
@@ -83,7 +84,7 @@ function App(props: { focus: number }) {
       }</Each>
       <If when={current() === "boot"}><StartupPage focus={props.focus} /></If>
       <If when={current() === "privacy"}><PrivacyPage /></If>
-      <If when={current() === "apps"}><AppInspector /></If>
+      <If when={current() === "apps"}><AppInspector inspector={inspector} /></If>
       <If when={current() === "folders"}><FoldersPage /></If>
       <If when={current() === "system"}><SystemPage /></If>
       <If when={current() === "settings"}><ApplicationSettingsPage settings={settings} /></If>

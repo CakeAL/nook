@@ -56,24 +56,131 @@ pub(crate) fn inspect(path: &str) -> Result<Json, String> {
     .filter_map(|(needle, _, label)| info.contains(needle).then_some(label))
     .collect::<Vec<_>>();
 
-    let attrs = checked(Command::new("/usr/bin/xattr").arg(&bundle))?;
-    let quarantined = String::from_utf8_lossy(&attrs)
-        .lines()
-        .any(|line| line == "com.apple.quarantine");
-    let signature = Command::new("/usr/bin/codesign")
-        .args(["-dv", "--verbose=2"])
-        .arg(&bundle)
-        .output()
-        .map_err(|err| err.to_string())?;
-    let signing_details = String::from_utf8_lossy(&signature.stderr).trim().to_owned();
+    let quarantined = is_quarantined(&bundle)?;
+    let (signature, signing_details) = signature(&bundle)?;
     let name = bundle.file_name().unwrap_or_default().to_string_lossy();
     Ok(json!({
         "path": bundle,
         "name": name,
         "architectures": architectures,
         "quarantined": quarantined,
+        "signature": signature,
         "signingDetails": signing_details,
     }))
+}
+
+fn is_quarantined(bundle: &Path) -> Result<bool, String> {
+    let attrs = checked(Command::new("/usr/bin/xattr").arg(bundle))?;
+    Ok(String::from_utf8_lossy(&attrs)
+        .lines()
+        .any(|line| line == "com.apple.quarantine"))
+}
+
+fn signature(bundle: &Path) -> Result<(&'static str, String), String> {
+    let output = Command::new("/usr/bin/codesign")
+        .env("LC_ALL", "C")
+        .args(["-dv", "--verbose=2"])
+        .arg(bundle)
+        .output()
+        .map_err(|err| err.to_string())?;
+    let details = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let status = if output.status.success() {
+        "signed"
+    } else if details.ends_with(": code object is not signed at all") {
+        "unsigned"
+    } else {
+        "unknown"
+    };
+    Ok((status, details))
+}
+
+pub(crate) fn remove_quarantine(path: &str) -> Result<Json, String> {
+    let bundle = app_bundle(path)?;
+    if signature(&bundle)?.0 != "unsigned" {
+        return Err("Choose an unsigned application".into());
+    }
+    if is_quarantined(&bundle)? {
+        checked(
+            Command::new("/usr/bin/xattr")
+                .args(["-d", "com.apple.quarantine"])
+                .arg(&bundle),
+        )?;
+    }
+    inspect(path)
+}
+
+pub(crate) fn latest_app() -> Result<Json, String> {
+    use objc2_foundation::{NSArray, NSDate, NSString, NSURL, NSURLAddedToDirectoryDateKey};
+    use std::time::UNIX_EPOCH;
+
+    fn added(path: &Path) -> Option<f64> {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str()?));
+        // Foundation owns this immutable resource key.
+        let key = unsafe { NSURLAddedToDirectoryDateKey };
+        let values = url
+            .resourceValuesForKeys_error(&NSArray::from_slice(&[key]))
+            .ok()?;
+        Some(
+            values
+                .objectForKey(key)?
+                .downcast::<NSDate>()
+                .ok()?
+                .timeIntervalSince1970(),
+        )
+    }
+
+    let mut roots = vec![PathBuf::from("/Applications")];
+    if let Ok(home) = home() {
+        roots.push(home.join("Applications"));
+    }
+    let mut candidates = Vec::new();
+    for root in roots {
+        let mut entries = WalkDir::new(root).min_depth(1).max_depth(3).into_iter();
+        while let Some(entry) = entries.next() {
+            let Ok(entry) = entry else { continue };
+            let path = entry.path();
+            if path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with('.'))
+            {
+                if entry.file_type().is_dir() {
+                    entries.skip_current_dir();
+                }
+                continue;
+            }
+            if path.extension().is_some_and(|ext| ext == "app") {
+                if entry.file_type().is_dir() {
+                    entries.skip_current_dir();
+                }
+                if !path.is_dir() {
+                    continue;
+                }
+                let date = added(path).or_else(|| {
+                    Some(
+                        path.metadata()
+                            .ok()?
+                            .created()
+                            .ok()?
+                            .duration_since(UNIX_EPOCH)
+                            .ok()?
+                            .as_secs_f64(),
+                    )
+                });
+                candidates.push((date.unwrap_or(f64::NEG_INFINITY), entry.into_path()));
+            }
+        }
+    }
+    candidates.sort_unstable_by(|left, right| {
+        right
+            .0
+            .total_cmp(&left.0)
+            .then_with(|| left.1.cmp(&right.1))
+    });
+    Ok(candidates
+        .into_iter()
+        .find_map(|(_, path)| inspect(path.to_str()?).ok())
+        .unwrap_or(Json::Null))
 }
 
 fn home() -> Result<PathBuf, String> {
@@ -270,27 +377,52 @@ pub(crate) fn indicator() -> Result<Json, String> {
     Ok(json!({ "system": system_version()?, "overrideState": override_state }))
 }
 
-#[cfg(target_os = "macos")]
-pub(crate) fn choose_path(directory: bool) -> Result<Option<String>, String> {
+pub(crate) type PickerResult = Result<Option<String>, String>;
+
+pub(crate) fn begin_choose_path(
+    directory: bool,
+    answer: futures_channel::oneshot::Sender<PickerResult>,
+) -> Result<(), String> {
+    use block2::RcBlock;
     use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSModalResponseOK, NSOpenPanel};
+    use objc2_app_kit::{
+        NSApplication, NSModalResponse, NSModalResponseCancel, NSModalResponseOK, NSOpenPanel,
+    };
     use objc2_foundation::NSArray;
     use objc2_uniform_type_identifiers::UTTypeApplicationBundle;
+    use std::cell::Cell;
 
     let main = MainThreadMarker::new().ok_or("The file picker requires the macOS main thread")?;
+    let app = NSApplication::sharedApplication(main);
     let panel = NSOpenPanel::openPanel(main);
     panel.setCanChooseFiles(!directory);
     panel.setCanChooseDirectories(directory);
+    panel.setAllowsMultipleSelection(false);
     panel.setTreatsFilePackagesAsDirectories(false);
     if !directory {
         // The system owns this immutable constant for the application's lifetime.
         panel.setAllowedContentTypes(&NSArray::from_slice(&[unsafe { UTTypeApplicationBundle }]));
     }
-    if panel.runModal() != NSModalResponseOK {
-        return Ok(None);
+    let answer = Cell::new(Some(answer));
+    let selected = panel.clone();
+    let completion = RcBlock::new(move |response: NSModalResponse| {
+        let result = match response {
+            value if value == NSModalResponseOK => Ok(selected
+                .URL()
+                .and_then(|url| url.path())
+                .map(|path| path.to_string())),
+            value if value == NSModalResponseCancel => Ok(None),
+            _ => Err("Unable to show the macOS file picker".into()),
+        };
+        selected.orderOut(None);
+        if let Some(answer) = answer.take() {
+            let _ = answer.send(result);
+        }
+    });
+    if let Some(window) = app.keyWindow().or_else(|| app.mainWindow()) {
+        panel.beginSheetModalForWindow_completionHandler(&window, &completion);
+    } else {
+        panel.beginWithCompletionHandler(&completion);
     }
-    Ok(panel
-        .URL()
-        .and_then(|url| url.path())
-        .map(|path| path.to_string()))
+    Ok(())
 }

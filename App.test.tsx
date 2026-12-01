@@ -10,6 +10,7 @@ test("previews and applies a screenshot draft without writing user preferences",
   let applied = false;
   const app = await open("./App.tsx", { width: 800, height: 600, platform: "linux", modules: {
     [native]: {
+      "Mac.latestApp": null,
       "Mac.legacyPreferences": ["system", "en"],
       "Mac.checkUpdate": null,
       "Mac.readSettings": async () => fields,
@@ -26,6 +27,8 @@ test("previews and applies a screenshot draft without writing user preferences",
       },
     },
   } });
+  await app.waitFor("id:select-app");
+  await app.press("id:nav-screenshot");
   await app.waitFor("id:pref-cursor");
   await app.press("id:pref-cursor");
   await app.waitFor("id:apply-changes");
