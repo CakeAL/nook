@@ -1,4 +1,4 @@
-import { effect, Image, mount, platform, Scroll, signal, Text, untracked, View } from "nsh";
+import { effect, Image, mount, nativeComponent, platform, Scroll, signal, Text, untracked, View } from "nsh";
 import { Application, Window, titleBar } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import icon from "./assets/icon.png";
@@ -17,6 +17,10 @@ const preferencePages = ["screenshot", "dock", "finder"] as const;
 const systemPages = [...preferencePages, "boot", "privacy"] as const;
 const toolPages = ["apps", "folders"] as const;
 const utilityPages = ["system", "settings"] as const;
+const AppKitToolbar = nativeComponent<{}, { measure: { center: number } }>("nook.toolbar", {
+  props: [],
+  events: ["measure"],
+});
 type PageID = (typeof systemPages | typeof toolPages | typeof utilityPages)[number];
 
 function isPreference(page: PageID): page is GroupID {
@@ -25,6 +29,8 @@ function isPreference(page: PageID): page is GroupID {
 
 function App(props: { focus: number }) {
   const current = signal<PageID>("apps");
+  const toolbarCenter = signal(28);
+  const toolbarHeight = () => Math.max(toolbarCenter() * 2, titleBar().height);
   const preferences = {
     screenshot: createPreferences("screenshot"),
     dock: createPreferences("dock"),
@@ -55,8 +61,11 @@ function App(props: { focus: number }) {
 
   return <View class="flex-1 flex-row">
     <SystemAccentTheme focus={props.focus} />
+    <If when={platform.os === "macos"}>
+      <AppKitToolbar class="absolute size-0 pointer-events-none" onMeasure={({ center }) => toolbarCenter.set(center)} />
+    </If>
     <View class={`w-[200px] shrink-0 border-r border-border ${platform.os === "macos" ? "bg-sidebar/20" : "bg-sidebar"}`}>
-      <View desktop={{ windowDrag: true }} style={{ height: Math.max(titleBar().height, 36) }} />
+      <View desktop={{ windowDrag: true }} style={{ height: toolbarHeight() }} />
       <View class="px-3.5 pt-2 pb-4 flex-row items-center gap-2">
         <Image src={icon} style={{ width: 25, height: 25 }} />
         <Text class="text-base font-semibold text-foreground">{t("brand")}</Text>
@@ -76,9 +85,9 @@ function App(props: { focus: number }) {
       </View>
     </View>
     <View class={`flex-1 min-w-0 min-h-0 ${platform.os === "macos" ? "bg-background/72 dark:bg-background/78" : "bg-background"}`}>
-      <View desktop={{ windowDrag: true }} class="px-5 justify-end pb-2"
-        style={{ minHeight: Math.max(titleBar().height + 21, 57), paddingRight: Math.max(titleBar().right, 20) }}>
-        <Text role="header" class="text-2xl font-semibold text-foreground">{t(current())}</Text>
+      <View desktop={{ windowDrag: true }} class="shrink-0 px-5 justify-center"
+        style={{ height: toolbarHeight(), paddingBottom: toolbarHeight() - toolbarCenter() * 2, paddingRight: Math.max(titleBar().right, 20) }}>
+        <Text testID="page-title" role="header" class="text-2xl font-semibold text-foreground">{t(current())}</Text>
       </View>
       <Each of={preferencePages}>{id =>
         <If when={current() === id()}><PreferencesPage group={id()} model={preferences[id()]} /></If>
@@ -96,7 +105,7 @@ function App(props: { focus: number }) {
 mount(() => {
   Application.setQuitMode("lastWindowClosed");
   const focus = signal(0);
-  return <Window id="main" backdrop={platform.os === "macos" ? "sidebar" : "none"} title={t("brand")} titleBar={{ style: "hidden", height: 36 }}
+  return <Window id="main" backdrop={platform.os === "macos" ? "sidebar" : "none"} title={t("brand")} titleBar={{ style: "hidden" }}
     minSize={{ width: 800, height: 600 }} defaultSize={{ width: 880, height: 660 }} restoreBounds
     onFocusChange={({ focused }) => { if (focused) focus.update(value => value + 1); }}>
     <App focus={focus()} />

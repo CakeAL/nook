@@ -6,11 +6,14 @@ mod api;
 mod macos_switch;
 #[cfg(target_os = "macos")]
 mod macos_theme;
+#[cfg(target_os = "macos")]
+mod macos_toolbar;
 
 #[native_components(macos)]
 fn macos_components(components: &nsh_platform_macos::Components) {
     macos_switch::register(components);
     macos_theme::register(components);
+    macos_toolbar::register(components);
 }
 
 use api::{boot, menu_spacing, settings, system, tools, updater};
