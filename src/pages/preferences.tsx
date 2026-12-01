@@ -44,6 +44,7 @@ const specs: Record<GroupID, { title: string; fields: FieldSpec[] }[]> = {
   finder: [
     { title: "display", fields: [
       { id: "pathBar", kind: "flag", fallback: false },
+      { id: "fullPathInTitle", kind: "flag", fallback: false },
       { id: "statusBar", kind: "flag", fallback: false },
       { id: "extensions", kind: "flag", fallback: false },
       { id: "hiddenFiles", kind: "flag", fallback: false },

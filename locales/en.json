@@ -37,6 +37,7 @@
   "animation": "Animation duration (ms)",
   "delay": "Reveal delay (ms)",
   "pathBar": "Show Path Bar",
+  "fullPathInTitle": "Show full path in the title bar",
   "statusBar": "Show Status Bar",
   "extensions": "Show all filename extensions",
   "hiddenFiles": "Show hidden files",

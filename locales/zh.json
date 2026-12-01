@@ -37,6 +37,7 @@
   "animation": "动画时长（毫秒）",
   "delay": "响应延迟（毫秒）",
   "pathBar": "显示路径栏",
+  "fullPathInTitle": "在标题栏显示完整路径",
   "statusBar": "显示状态栏",
   "extensions": "显示所有文件扩展名",
   "hiddenFiles": "显示隐藏文件",
