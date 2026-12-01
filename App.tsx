@@ -1,5 +1,5 @@
 import { effect, Image, mount, Scroll, signal, Text, untracked, View } from "nsh";
-import { Window, titleBar } from "nsh/desktop";
+import { Application, Window, titleBar } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import icon from "./assets/icon.png";
 import { AppInspector, createAppInspector } from "./src/pages/app-inspector";
@@ -93,6 +93,7 @@ function App(props: { focus: number }) {
 }
 
 mount(() => {
+  Application.setQuitMode("lastWindowClosed");
   const focus = signal(0);
   return <Window id="main" title={t("brand")} titleBar={{ style: "hidden", height: 36 }}
     minSize={{ width: 800, height: 600 }} defaultSize={{ width: 880, height: 660 }} restoreBounds
