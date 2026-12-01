@@ -13,7 +13,7 @@ const imacColors = [
   ["yellow", "#E3A024"], ["green", "#2E676B"], ["blue", "#3D637D"],
   ["red", "#CC3338"], ["purple", "#484D7C"], ["orange", "#BD542D"],
 ] as const;
-const accentGroups = [
+const accentGroups: { name: string; hardware: boolean; colors: readonly (readonly [number, string, string])[] }[] = [
   { name: "systemColors", hardware: false, colors: [
     [-2, "multicolor", "#007AFF"], [4, "blue", "#007AFF"], [5, "purple", "#953D96"],
     [6, "pink", "#F74F9E"], [0, "red", "#E0383E"], [1, "orange", "#F7821B"],
@@ -75,7 +75,6 @@ function AccentPalette() {
   const status = signal("");
   const error = signal("");
   const busy = signal(false);
-  // Keep the pending write across navigation, and suppress updates to a closed page.
   let active = true;
   let editing = false;
   cleanup(() => { active = false; });

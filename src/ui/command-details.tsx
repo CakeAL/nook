@@ -1,5 +1,5 @@
 import { Clipboard, signal, Text, View } from "nsh";
-import { Button as BaseButton, Collapsible } from "nsh/base";
+import { Collapsible } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Button, Icon } from "./controls";
 import { Note } from "./layout";
@@ -28,7 +28,7 @@ export function CommandDetails(props: { command: string; empty?: string; onOpenC
     </View>
   }>
     <View class="items-start">
-      <BaseButton testID="show-commands" class="h-8 flex-row items-center gap-1 rounded-md px-2 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+      <View role="button" focusable testID="show-commands" class="h-8 flex-row items-center gap-1 rounded-md px-2 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
         accessibilityState={{ expanded: open() }} onPress={() => {
           open.set(!open());
           status.set("");
@@ -36,7 +36,7 @@ export function CommandDetails(props: { command: string; empty?: string; onOpenC
         }}>
         <Icon name="chevron" />
         <Text class="text-sm font-medium text-foreground">{t("showCommands")}</Text>
-      </BaseButton>
+      </View>
     </View>
   </Collapsible>;
 }
