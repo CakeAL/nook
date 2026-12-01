@@ -2,9 +2,9 @@
 
 暗格是果壳助手的新版 macOS 工具箱。它可以调整截图、程序坞、访达和启动选项，检查应用架构与签名、提取图标、打开系统目录，并查看磁盘与电池信息。
 
-[下载发布版本](https://github.com/CakeAL/shell_assistant/releases) · [迁移方案与验收记录](doc/nsh-migration.md)
+[下载发布版本](https://github.com/CakeAL/nook/releases) · [迁移方案与验收记录](doc/nsh-migration.md)
 
-Native Shell 版本支持 macOS 14 及更新版本，分别提供 Apple 芯片和 Intel 的 DMG。较早的 macOS 可使用 [1.1.0](https://github.com/CakeAL/shell_assistant/releases/tag/v1.1.0)。部分系统调整依赖机型和 macOS 版本，具体条件显示在相应页面。
+Native Shell 版本支持 macOS 14 及更新版本，分别提供 Apple 芯片和 Intel 的 DMG。较早的 macOS 可使用 [1.1.0](https://github.com/CakeAL/nook/releases/tag/v1.1.0)。部分系统调整依赖机型和 macOS 版本，具体条件显示在相应页面。
 
 ## 开发
 

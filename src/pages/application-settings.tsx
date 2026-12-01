@@ -9,7 +9,7 @@ import { layoutMotion } from "../ui/theme";
 type Mode = "system" | "light" | "dark";
 type Language = "en" | "zh";
 const modeLabels: Record<Mode, string> = { system: "themeSystem", light: "themeLight", dark: "themeDark" };
-const releasesUrl = "https://github.com/CakeAL/shell_assistant/releases";
+const releasesUrl = "https://github.com/CakeAL/nook/releases";
 
 export function createApplicationSettings() {
   const mode = signal<Mode>("system");
