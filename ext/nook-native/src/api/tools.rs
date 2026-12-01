@@ -278,14 +278,6 @@ pub(crate) fn open_folder(id: &str) -> Result<(), String> {
     checked(Command::new("/usr/bin/open").arg(folder(id)?)).map(drop)
 }
 
-pub(crate) fn privacy_settings() -> Result<(), String> {
-    checked(
-        Command::new("/usr/bin/open")
-            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy"),
-    )
-    .map(drop)
-}
-
 pub(crate) fn read_accent_color() -> Result<Json, String> {
     let values = super::settings::domain("NSGlobalDomain")?;
     let hardware = values
@@ -344,13 +336,24 @@ pub(crate) fn macos_major() -> Result<u32, String> {
         .ok_or_else(|| "Unknown macOS version".into())
 }
 
-pub(crate) fn system_version() -> Result<Json, String> {
-    let version = checked(Command::new("/usr/bin/sw_vers").arg("-productVersion"))?;
-    let build = checked(Command::new("/usr/bin/sw_vers").arg("-buildVersion"))?;
-    Ok(json!({
-        "version": String::from_utf8_lossy(&version).trim(),
-        "build": String::from_utf8_lossy(&build).trim(),
-    }))
+const INDICATOR_FLAG: &str = "AX_TRANSPARENCY_INDICATOR";
+const INDICATOR_DOMAIN: &str = "/Library/Preferences/FeatureFlags/Domain/TCC";
+const INDICATOR_FOLDER: &str = "/Library/Preferences/FeatureFlags/Domain";
+
+fn indicator_available() -> bool {
+    Value::from_file("/System/Library/FeatureFlags/Domain/TCC.plist")
+        .ok()
+        .and_then(Value::into_dictionary)
+        .is_some_and(|flags| flags.contains_key(INDICATOR_FLAG))
+}
+
+fn indicator_commands() -> [String; 2] {
+    [
+        format!("/bin/mkdir -p {INDICATOR_FOLDER}"),
+        format!(
+            "/usr/bin/defaults write {INDICATOR_DOMAIN} {INDICATOR_FLAG} -dict-add Enabled '<false/>'"
+        ),
+    ]
 }
 
 pub(crate) fn indicator() -> Result<Json, String> {
@@ -360,7 +363,7 @@ pub(crate) fn indicator() -> Result<Json, String> {
             let values = Value::from_reader(file).map_err(|err| err.to_string())?;
             values
                 .as_dictionary()
-                .and_then(|values| values.get("AX_TRANSPARENCY_INDICATOR"))
+                .and_then(|values| values.get(INDICATOR_FLAG))
                 .map(|value| {
                     value
                         .as_dictionary()
@@ -374,7 +377,27 @@ pub(crate) fn indicator() -> Result<Json, String> {
         Err(err) if err.kind() == io::ErrorKind::NotFound => "system",
         Err(_) => "unknown",
     };
-    Ok(json!({ "system": system_version()?, "overrideState": override_state }))
+    Ok(json!({ "available": indicator_available(), "overrideState": override_state }))
+}
+
+pub(crate) fn indicator_commands_text() -> String {
+    indicator_commands()
+        .map(|line| format!("sudo {line}"))
+        .join(" &&\n")
+}
+
+pub(crate) fn hide_indicator() -> Result<Json, String> {
+    if !indicator_available() {
+        return Err("This macOS build does not expose the app control indicator flag".into());
+    }
+    let command = indicator_commands().join(" && ");
+    let script = format!("do shell script \"{command}\" with administrator privileges");
+    checked(Command::new("/usr/bin/osascript").args(["-e", &script]))?;
+    let current = indicator()?;
+    if current["overrideState"] != "hidden" {
+        return Err("Unable to confirm the menu bar indicator override".into());
+    }
+    Ok(current)
 }
 
 pub(crate) type PickerResult = Result<Option<String>, String>;

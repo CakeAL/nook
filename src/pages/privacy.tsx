@@ -1,50 +1,54 @@
-import { signal, Text } from "nsh";
+import { signal } from "nsh";
 import { t } from "nsh/i18n";
 import { Mac } from "nook-native";
+import { CommandDetails } from "../ui/command-details";
 import { Button } from "../ui/controls";
 import { Group, Note, PageScroll, Row } from "../ui/layout";
-import { layoutMotion } from "../ui/theme";
 import { message } from "./preference-model";
 
-interface Indicator { system: { version: string; build: string }; overrideState: string }
+interface Indicator { available: boolean; overrideState: string }
 const labels: Record<string, string> = { system: "default", shown: "indicatorShown", hidden: "indicatorHidden" };
 
 export function PrivacyPage() {
   const info = signal<Indicator | null>(null);
   const error = signal("");
+  const busy = signal(false);
+  const commands = signal("");
   async function read() {
     error.set("");
     try {
-      const data = await Mac.indicatorStatus() as Indicator;
-      layoutMotion();
-      info.set(data);
+      info.set(await Mac.indicatorStatus() as Indicator);
+      commands.set(await Mac.indicatorCommands() as string);
     } catch (failure) {
       error.set(message(failure));
     }
   }
-  async function openPrivacy() {
+  async function hide() {
+    if (!info()?.available || busy()) return;
+    busy.set(true);
+    error.set("");
     try {
-      await Mac.openPrivacySettings();
+      info.set(await Mac.hideIndicator() as Indicator);
     } catch (failure) {
       error.set(message(failure));
+    } finally {
+      busy.set(false);
     }
   }
   void read();
+
   return <PageScroll>
     <Group title={t("indicator")} detail={t("indicatorAbout")}>
-      <Row label={t("osBuild")}>
-        <Text class="text-sm text-foreground">{info() ? `macOS ${info()!.system.version} (${info()!.system.build})` : t("readLoading")}</Text>
-      </Row>
-      <Row label={t("indicatorState")} detail={t("indicatorReadOnly")} last>
-        <Text class="text-sm text-foreground">{info() ? t(labels[info()!.overrideState] ?? "unknown") : t("unknown")}</Text>
+      <Row label={t(labels[info()?.overrideState ?? ""] ?? (info() ? "unknown" : "readLoading"))}
+        detail={info() ? t(info()?.available ? "indicatorRestart" : "indicatorUnavailable") : undefined} last>
+        <Button label={t("hideIndicator")} disabled={!info()?.available || info()?.overrideState === "hidden" || busy()}
+          onPress={() => void hide()} />
       </Row>
     </Group>
-    <Row label={t("privacy")} last>
-      <Button label={t("privacyOpen")} onPress={() => void openPrivacy()} />
-    </Row>
     <If when={error()}>
       <Note message={error()} error />
-      <Row label={t("indicator")} last><Button label={t("retry")} onPress={() => void read()} /></Row>
+      <If when={!info()}><Button label={t("retry")} onPress={() => void read()} /></If>
     </If>
+    <If when={commands()}><CommandDetails command={commands()} /></If>
   </PageScroll>;
 }

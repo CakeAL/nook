@@ -115,11 +115,6 @@ impl Mac {
         work(move || tools::open_folder(&id)).await
     }
 
-    /// Opens System Settings to Privacy & Security.
-    pub async fn open_privacy_settings() -> Result<(), String> {
-        work(tools::privacy_settings).await
-    }
-
     /// Reads the current system or simulated hardware accent color.
     pub async fn accent_color() -> Result<JsonValue, String> {
         work(tools::read_accent_color).await
@@ -159,6 +154,16 @@ impl Mac {
     /// Reads the current build and reported transparency-indicator override.
     pub async fn indicator_status() -> Result<JsonValue, String> {
         work(tools::indicator).await
+    }
+
+    /// Returns the Terminal commands for the app control indicator override.
+    pub fn indicator_commands() -> String {
+        tools::indicator_commands_text()
+    }
+
+    /// Requests administrator authorization to hide the app control indicator.
+    pub async fn hide_indicator() -> Result<JsonValue, String> {
+        work(tools::hide_indicator).await
     }
 
     /// Checks the latest stable GitHub Release against the current app version.
