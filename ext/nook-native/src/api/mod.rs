@@ -1,5 +1,6 @@
 pub(crate) mod boot;
 mod entity;
+pub(crate) mod menu_spacing;
 pub(crate) mod settings;
 pub(crate) mod system;
 pub(crate) mod tools;

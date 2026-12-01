@@ -13,7 +13,7 @@ fn macos_components(components: &nsh_platform_macos::Components) {
     macos_theme::register(components);
 }
 
-use api::{boot, settings, system, tools, updater};
+use api::{boot, menu_spacing, settings, system, tools, updater};
 
 #[native_module("nook-native")]
 fn native(registry: &mut Registry) {
@@ -174,6 +174,19 @@ impl Mac {
     /// Requests administrator authorization to hide the app control indicator.
     pub async fn hide_indicator() -> Result<JsonValue, String> {
         work(tools::hide_indicator).await
+    }
+
+    /// Reads the menu bar spacing preferences for the current Mac.
+    pub async fn menu_bar_spacing() -> Result<JsonValue, String> {
+        work(menu_spacing::read).await
+    }
+
+    /// Writes both menu bar spacing preferences for the current Mac.
+    pub async fn set_menu_bar_spacing(
+        preset: String,
+        expected: JsonValue,
+    ) -> Result<JsonValue, String> {
+        work(move || menu_spacing::apply(&preset, expected)).await
     }
 
     /// Checks the latest stable GitHub Release against the current app version.
