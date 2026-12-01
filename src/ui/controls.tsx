@@ -106,10 +106,12 @@ export function Segments(props: {
   return <RadioGroup class="flex-row flex-wrap gap-0.5 p-0.5 rounded-lg bg-muted border border-border"
     accessibilityLabel={props.label}>
     <Each of={props.items} key={item => item.value}>{item =>
-      <Radio class={`group h-7 px-2.5 justify-center rounded-md border border-transparent checked:bg-card checked:border-input checked:shadow-sm hover:bg-card/60 disabled:opacity-50 ${focus} ${controlMotion}`}
+      <Radio class={`h-7 shrink-0 flex-row items-center justify-center px-2.5 rounded-md border border-transparent checked:bg-card checked:border-input checked:shadow-sm hover:bg-card/60 disabled:opacity-50 ${focus} ${controlMotion}`}
         checked={props.value === item().value} disabled={props.disabled} accessibilityLabel={item().title}
         testID={`${props.testID}-${item().value}`} onChange={() => props.onChange(item().value)}>
-        <Text class="text-sm font-medium text-muted-foreground group-checked:text-foreground">{item().title}</Text>
+        <Text class="shrink-0 text-sm font-medium" style={{ color: token(props.value === item().value ? "foreground" : "muted-foreground") }}>
+          {item().title}
+        </Text>
       </Radio>
     }</Each>
   </RadioGroup>;
