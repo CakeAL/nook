@@ -17,9 +17,9 @@ fn supported() -> bool {
     (version.majorVersion, version.minorVersion) >= (27, 3)
 }
 
-fn read_pair(host: &CFString) -> Result<Pair, String> {
-    // These immutable constants designate the current user's global domain.
-    let (app, user) = unsafe { (kCFPreferencesAnyApplication, kCFPreferencesCurrentUser) };
+fn read_pair(app: &CFString, host: &CFString) -> Result<Pair, String> {
+    // Core Foundation owns this current-user selector.
+    let user = unsafe { kCFPreferencesCurrentUser };
     if !CFPreferencesSynchronize(app, user, host) {
         return Err("Could not read the menu bar spacing preferences".into());
     }
@@ -42,9 +42,15 @@ pub(crate) fn read() -> Result<Json, String> {
         return Ok(json!({ "supported": false }));
     }
     // Core Foundation owns both host selectors.
-    let (current_host, any_host) = unsafe { (kCFPreferencesCurrentHost, kCFPreferencesAnyHost) };
-    let host = read_pair(current_host)?;
-    let shared = read_pair(any_host)?;
+    let (app, current_host, any_host) = unsafe {
+        (
+            kCFPreferencesAnyApplication,
+            kCFPreferencesCurrentHost,
+            kCFPreferencesAnyHost,
+        )
+    };
+    let host = read_pair(app, current_host)?;
+    let shared = read_pair(app, any_host)?;
     let preset = match host {
         [None, None] => "system",
         [Some(8), Some(8)] => "compact",
@@ -72,17 +78,17 @@ pub(crate) fn apply(preset: &str, expected: Json) -> Result<Json, String> {
     let expected: Pair = serde_json::from_value(expected).map_err(|err| err.to_string())?;
     let _guard = WRITE.lock().map_err(|err| err.to_string())?;
     // Core Foundation owns these immutable domain selectors.
-    let (app, user, host) = unsafe {
-        (
-            kCFPreferencesAnyApplication,
-            kCFPreferencesCurrentUser,
-            kCFPreferencesCurrentHost,
-        )
-    };
-    let current = read_pair(host)?;
-    if current != expected {
+    let (app, host) = unsafe { (kCFPreferencesAnyApplication, kCFPreferencesCurrentHost) };
+    if read_pair(app, host)? != expected {
         return Err("Menu bar spacing changed outside Nook".into());
     }
+    write_pair(app, host, value)?;
+    read()
+}
+
+fn write_pair(app: &CFString, host: &CFString, value: Option<i64>) -> Result<(), String> {
+    // Core Foundation owns this current-user selector.
+    let user = unsafe { kCFPreferencesCurrentUser };
     let keys = KEYS.map(CFString::from_str);
     let keys = [&*keys[0], &*keys[1]];
 
@@ -98,8 +104,32 @@ pub(crate) fn apply(preset: &str, expected: Json) -> Result<Json, String> {
             CFPreferencesSetMultiple(None, Some(removals.as_opaque()), app, user, host);
         }
     }
-    if !CFPreferencesSynchronize(app, user, host) || read_pair(host)? != [value; 2] {
+    if !CFPreferencesSynchronize(app, user, host) || read_pair(app, host)? != [value; 2] {
         return Err("Could not confirm the new menu bar spacing preferences".into());
     }
-    read()
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spacing_writes_and_clears_both_host_keys() {
+        let temporary = tempfile::tempdir().unwrap();
+        let suffix = temporary.path().file_name().unwrap().to_str().unwrap();
+        let app = CFString::from_str(&format!("com.cakeal.nook.spacing-test{suffix}"));
+        // The simulated app domain isolates this test from system-wide preferences.
+        let host = unsafe { kCFPreferencesCurrentHost };
+        assert_eq!(read_pair(&app, host).unwrap(), [None, None]);
+        let result = (|| {
+            write_pair(&app, host, Some(8))?;
+            let compact = read_pair(&app, host)?;
+            write_pair(&app, host, Some(4))?;
+            Ok::<_, String>((compact, read_pair(&app, host)?))
+        })();
+        write_pair(&app, host, None).unwrap();
+        assert_eq!(result.unwrap(), ([Some(8), Some(8)], [Some(4), Some(4)]));
+        assert_eq!(read_pair(&app, host).unwrap(), [None, None]);
+    }
 }
