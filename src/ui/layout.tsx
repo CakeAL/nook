@@ -11,7 +11,7 @@ export function Group(props: { title: string; children: JSX.Element; detail?: st
         <Text class="text-sm font-semibold text-foreground">{props.title}</Text>
         <If when={props.detail}><Text class="text-sm text-muted-foreground">{props.detail}</Text></If>
       </View>
-      <View class="min-w-0 overflow-hidden rounded-lg border border-border bg-card">{props.children}</View>
+      <View class="min-w-0 rounded-lg border border-border bg-card">{props.children}</View>
     </View>
   );
 }

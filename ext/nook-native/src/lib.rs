@@ -1,5 +1,4 @@
-use nsh_core::{JsonValue, prelude::*};
-use serde::Serialize;
+use nsh_core::prelude::*;
 
 mod api;
 #[cfg(target_os = "macos")]
@@ -20,7 +19,16 @@ fn macos_components(components: &nsh_platform_macos::Components) {
     macos_toolbar::register(components);
 }
 
-use api::{boot, menu_spacing, settings, system, tools, updater};
+use api::{
+    boot,
+    entity::{
+        AccentColorInfo, AppDetails, BootAction, BootOptions, ChangeOutcome, ChangePlan,
+        ExtractedIcon, FolderId, FolderInfo, IndicatorStatus, LegacyPreferences,
+        MenuBarSpacingStatus, ReleaseInfo, SensorSnapshot, SettingEdit, SettingField,
+        SettingGroup, SpacingChoice, SpacingHostValues, SystemInfo,
+    },
+    menu_spacing, settings, system, tools, updater,
+};
 
 #[native_module("nook-native")]
 fn native(registry: &mut Registry) {
@@ -33,10 +41,6 @@ async fn work<T: Send + 'static>(
     blocking(operation).await.map_err(|err| err.to_string())?
 }
 
-fn json(data: impl Serialize) -> Result<JsonValue, String> {
-    serde_json::to_value(data).map_err(|err| err.to_string())
-}
-
 /// Nook's macOS settings and tools.
 #[module]
 pub struct Mac;
@@ -44,52 +48,59 @@ pub struct Mac;
 #[module]
 impl Mac {
     /// Reads setting values and conflict tokens for a preference group.
-    pub async fn read_settings(group: String) -> Result<JsonValue, String> {
-        work(move || settings::read(&group)).await
+    pub async fn read_settings(group: SettingGroup) -> Result<Vec<SettingField>, String> {
+        work(move || settings::read(group)).await
     }
 
     /// Validates a batch and returns the domains, keys, values and refresh target.
-    pub async fn preview_changes(group: String, edits: JsonValue) -> Result<JsonValue, String> {
-        work(move || settings::preview(&group, edits)).await
+    pub async fn preview_changes(
+        group: SettingGroup,
+        edits: Vec<SettingEdit>,
+    ) -> Result<ChangePlan, String> {
+        work(move || settings::preview(group, edits)).await
     }
 
     /// Applies or restores a batch with per-key conflict and result reporting.
     pub async fn apply_changes(
-        group: String,
-        edits: JsonValue,
+        group: SettingGroup,
+        edits: Vec<SettingEdit>,
         refresh: bool,
-    ) -> Result<JsonValue, String> {
-        work(move || settings::execute(&group, edits, refresh)).await
+    ) -> Result<ChangeOutcome, String> {
+        work(move || settings::execute(group, edits, refresh)).await
     }
 
     /// Refreshes the process for a saved preference group.
-    pub async fn refresh_settings(group: String) -> Result<(), String> {
-        work(move || settings::refresh(&group)).await
+    pub async fn refresh_settings(group: SettingGroup) -> Result<(), String> {
+        work(move || settings::refresh(group)).await
     }
 
     /// Reads system, storage and battery information.
-    pub async fn system_info() -> Result<JsonValue, String> {
-        work(|| json(system::get_system_info())).await
+    pub async fn system_info() -> Result<SystemInfo, String> {
+        work(|| Ok(system::get_system_info())).await
     }
 
     /// Samples the available built-in motion, lid and light sensors.
-    pub async fn sensor_snapshot() -> Result<JsonValue, String> {
+    pub async fn sensor_snapshot() -> Result<Option<SensorSnapshot>, String> {
         #[cfg(target_os = "macos")]
-        return work(|| json(macos_sensors::read()?)).await;
+        return work(|| macos_sensors::read().map(Some)).await;
         #[cfg(not(target_os = "macos"))]
-        Ok(JsonValue::Null)
+        Ok(None)
     }
 
     /// Reads old Flutter theme and language from the app's persistent domain.
-    pub async fn legacy_preferences() -> Result<JsonValue, String> {
+    pub async fn legacy_preferences() -> Result<LegacyPreferences, String> {
         work(|| {
             let legacy = settings::domain("com.cakeal.shellAssistant")?;
-            json([
-                legacy.get("flutter.mode").and_then(plist::Value::as_string),
-                legacy
+            Ok(LegacyPreferences {
+                mode: legacy
+                    .get("flutter.mode")
+                    .and_then(plist::Value::as_string)
+                    .map(str::to_owned),
+                locale: legacy
                     .get("flutter.locale")
-                    .and_then(plist::Value::as_string),
-            ])
+                    .and_then(plist::Value::as_string)
+                    .map(str::to_owned),
+            })
         })
         .await
     }
@@ -111,42 +122,42 @@ impl Mac {
     }
 
     /// Inspects the most recently added app in either Applications folder.
-    pub async fn latest_app() -> Result<JsonValue, String> {
+    pub async fn latest_app() -> Result<Option<AppDetails>, String> {
         work(tools::latest_app).await
     }
 
     /// Removes quarantine from the selected unsigned bundle.
-    pub async fn remove_quarantine(path: String) -> Result<JsonValue, String> {
+    pub async fn remove_quarantine(path: String) -> Result<AppDetails, String> {
         work(move || tools::remove_quarantine(&path)).await
     }
 
     /// Inspects the architecture, quarantine attribute and signature of an app.
-    pub async fn inspect_app(path: String) -> Result<JsonValue, String> {
+    pub async fn inspect_app(path: String) -> Result<AppDetails, String> {
         work(move || tools::inspect(&path)).await
     }
 
     /// Copies the app's ICNS and converts it to an iconset in Downloads.
-    pub async fn extract_icon(path: String) -> Result<JsonValue, String> {
+    pub async fn extract_icon(path: String) -> Result<ExtractedIcon, String> {
         work(move || tools::extract_icon(&path)).await
     }
 
     /// Reads a known system folder and measures its accessible contents.
-    pub async fn folder_info(id: String) -> Result<JsonValue, String> {
-        work(move || tools::folder_info(&id)).await
+    pub async fn folder_info(id: FolderId) -> Result<FolderInfo, String> {
+        work(move || tools::folder_info(id)).await
     }
 
     /// Opens a known system folder in Finder.
-    pub async fn open_folder(id: String) -> Result<(), String> {
-        work(move || tools::open_folder(&id)).await
+    pub async fn open_folder(id: FolderId) -> Result<(), String> {
+        work(move || tools::open_folder(id)).await
     }
 
     /// Reads the current system or simulated hardware accent color.
-    pub async fn accent_color() -> Result<JsonValue, String> {
+    pub async fn accent_color() -> Result<AccentColorInfo, String> {
         work(tools::read_accent_color).await
     }
 
     /// Writes and reads back the current user's accent color.
-    pub async fn set_accent_color(number: i32, hardware: bool) -> Result<JsonValue, String> {
+    pub async fn set_accent_color(number: i32, hardware: bool) -> Result<AccentColorInfo, String> {
         work(move || {
             tools::accent_color(number, hardware)?;
             tools::read_accent_color()
@@ -155,16 +166,16 @@ impl Mac {
     }
 
     /// Reads startup preferences and the automatic startup availability.
-    pub async fn read_boot_options() -> Result<JsonValue, String> {
+    pub async fn read_boot_options() -> Result<BootOptions, String> {
         work(boot::read).await
     }
 
     /// Requests system administrator authorization for one NVRAM operation.
     pub async fn apply_boot_option(
-        action: String,
+        action: BootAction,
         expected: Option<u16>,
         value: Option<u16>,
-    ) -> Result<JsonValue, String> {
+    ) -> Result<BootOptions, String> {
         let byte = |value: Option<u16>| {
             value
                 .map(u8::try_from)
@@ -173,11 +184,11 @@ impl Mac {
         };
         let expected = byte(expected)?;
         let value = byte(value)?;
-        work(move || boot::apply(&action, expected, value)).await
+        work(move || boot::apply(action, expected, value)).await
     }
 
     /// Reads the current build and reported transparency-indicator override.
-    pub async fn indicator_status() -> Result<JsonValue, String> {
+    pub async fn indicator_status() -> Result<IndicatorStatus, String> {
         work(tools::indicator).await
     }
 
@@ -187,25 +198,25 @@ impl Mac {
     }
 
     /// Requests administrator authorization to hide the app control indicator.
-    pub async fn hide_indicator() -> Result<JsonValue, String> {
+    pub async fn hide_indicator() -> Result<IndicatorStatus, String> {
         work(tools::hide_indicator).await
     }
 
     /// Reads the menu bar spacing preferences for the current Mac.
-    pub async fn menu_bar_spacing() -> Result<JsonValue, String> {
+    pub async fn menu_bar_spacing() -> Result<MenuBarSpacingStatus, String> {
         work(menu_spacing::read).await
     }
 
     /// Writes both menu bar spacing preferences for the current Mac.
     pub async fn set_menu_bar_spacing(
-        preset: String,
-        expected: JsonValue,
-    ) -> Result<JsonValue, String> {
-        work(move || menu_spacing::apply(&preset, expected)).await
+        preset: SpacingChoice,
+        expected: SpacingHostValues,
+    ) -> Result<MenuBarSpacingStatus, String> {
+        work(move || menu_spacing::apply(preset, expected)).await
     }
 
     /// Checks the latest stable GitHub Release against the current app version.
-    pub async fn check_update(version: String) -> Result<JsonValue, String> {
-        work(move || json(updater::check_update(&version)?)).await
+    pub async fn check_update(version: String) -> Result<Option<ReleaseInfo>, String> {
+        work(move || updater::check_update(&version)).await
     }
 }

@@ -12,20 +12,27 @@ import sensors from "../../assets/icons/sensors.svg";
 import system from "../../assets/icons/system.svg";
 import settings from "../../assets/icons/settings.svg";
 import chevron from "../../assets/icons/chevron.svg";
-import { controlMotion } from "./theme";
+import check from "../../assets/icons/check.svg";
+import { controlMotion, popupEnterExit, popupMotion, pressMotion } from "./theme";
 
-const icons = { screenshot, dock, finder, boot, privacy, apps, folders, sensors, system, settings, chevron };
+const icons = { screenshot, dock, finder, boot, privacy, apps, folders, sensors, system, settings, chevron, check };
 export type IconName = keyof typeof icons;
 
-export function Icon(props: { name: IconName; active?: boolean }) {
+export function Icon(props: { name: IconName; active?: boolean; tone?: "default" | "active" | "contrast"; size?: number }) {
+  const color = () => {
+    if (props.tone === "contrast") return token("primary-foreground");
+    if (props.tone === "active" || props.active) return token("accent-foreground");
+    return token("muted-foreground");
+  };
+  const dimension = () => props.size ?? 16;
   return <Image src={icons[props.name]} style={{
-    width: 16, height: 16,
-    tintColor: props.active ? token("accent-foreground") : token("muted-foreground"),
+    width: dimension(), height: dimension(),
+    tintColor: color(),
   }} />;
 }
 
 const focus = "focus-visible:ring-2 focus-visible:ring-ring";
-const button = "rounded-md h-8 px-3 flex-row items-center justify-center gap-2 disabled:opacity-50 active:opacity-80";
+const button = "rounded-md min-h-8 py-1.5 px-3 flex-row items-center justify-center gap-2 disabled:opacity-50 active:opacity-85";
 const secondary = "border border-input bg-card hover:bg-muted";
 const primary = "border border-primary bg-primary hover:opacity-90";
 
@@ -34,7 +41,7 @@ export function Button(props: {
   testID?: string;
 }) {
   return (
-    <BaseButton class={`${button} ${focus} ${controlMotion} ${props.variant === "primary" ? primary : props.variant === "plain" ? "hover:bg-muted" : secondary}`}
+    <BaseButton class={`${button} ${focus} ${pressMotion} ${props.variant === "primary" ? primary : props.variant === "plain" ? "hover:bg-muted" : secondary}`}
       accessibilityLabel={props.label}
       testID={props.testID} disabled={props.disabled} onPress={() => props.onPress()}>
       <Text class="shrink-0 text-sm font-medium" style={{ color: token(props.variant === "primary" ? "primary-foreground" : "foreground") }}>
@@ -54,7 +61,7 @@ export function UsageBar(props: { value: number; label: string; description: str
 
 export function NavigationButton(props: { label: string; icon: IconName; selected: boolean; changed?: boolean; onPress: () => void }) {
   return (
-    <BaseButton class={`h-9 px-2.5 flex-row items-center gap-2 rounded-md active:opacity-80 ${focus} ${controlMotion} ${props.selected ? "bg-accent" : "hover:bg-muted"}`}
+    <BaseButton class={`min-h-9 py-1.5 px-2.5 flex-row items-center gap-2 rounded-md active:opacity-80 ${focus} ${controlMotion} ${props.selected ? "bg-accent" : "hover:bg-muted"}`}
       selected={props.selected} accessibilityLabel={props.changed ? `${props.label}, ${t("draftExists")}` : props.label} testID={`nav-${props.icon}`} onPress={() => props.onPress()}>
       <Icon name={props.icon} active={props.selected} />
       <Text class={props.selected ? "flex-1 text-sm font-semibold text-accent-foreground" : "flex-1 text-sm font-medium text-foreground"}>{props.label}</Text>
@@ -103,7 +110,7 @@ export function Toggle(props: { label: string; value: boolean; disabled?: boolea
 }
 
 export function FieldInput(props: { label: string; value: string; placeholder?: string; disabled?: boolean; onChange: (value: string) => void; testID?: string }) {
-  return <Input class={`h-8 w-48 rounded-md border border-input bg-card px-2 text-sm text-foreground ${focus} disabled:opacity-50`}
+  return <Input class={`min-h-8 py-1 w-48 rounded-md border border-input bg-card px-2 text-sm text-foreground ${focus} disabled:opacity-50`}
     style={{ placeholderColor: token("muted-foreground") }}
     accessibilityLabel={props.label} value={props.value} placeholder={props.placeholder}
     readonly={props.disabled} focusable={!props.disabled} autoCorrect={false} autoCapitalize="none" testID={props.testID}
@@ -117,7 +124,7 @@ export function Segments(props: {
   return <RadioGroup class="flex-row flex-wrap gap-0.5 p-0.5 rounded-lg bg-muted border border-border"
     accessibilityLabel={props.label}>
     <Each of={props.items} key={item => item.value}>{item =>
-      <Radio class={`h-7 shrink-0 flex-row items-center justify-center px-2.5 rounded-md border border-transparent checked:bg-card checked:border-input checked:shadow-sm hover:bg-card/60 disabled:opacity-50 ${focus} ${controlMotion}`}
+      <Radio class={`min-h-7 py-1 shrink-0 flex-row items-center justify-center px-2.5 rounded-md border border-transparent checked:bg-card checked:border-input checked:shadow-sm hover:bg-card/60 disabled:opacity-50 ${focus} ${controlMotion}`}
         checked={props.value === item().value} disabled={props.disabled} accessibilityLabel={item().title}
         testID={`${props.testID}-${item().value}`} onChange={() => props.onChange(item().value)}>
         <Text class="shrink-0 text-sm font-medium" style={{ color: token(props.value === item().value ? "foreground" : "muted-foreground") }}>
@@ -130,14 +137,52 @@ export function Segments(props: {
 
 export function Choice(props: { label: string; value: string | null; placeholder: string; items: SelectItem[]; disabled?: boolean; onChange: (value: string) => void }) {
   return <Select accessibilityLabel={props.label} value={props.value} items={props.items} placeholder={props.placeholder} disabled={props.disabled}
-    cover={false} align="end" popupClass="min-w-44 p-1 bg-popover rounded-lg border border-border shadow-md"
-    itemClass="rounded px-2 py-1.5 focus:bg-accent selected:bg-accent disabled:opacity-50"
-    itemStyle={{ fontSize: 13, color: token("foreground") }}
+    cover={false} align="end"
+    popupClass={`min-w-44 p-1 bg-popover rounded-lg border border-border shadow-md ${popupMotion}`}
+    popupStartingClass={popupEnterExit}
+    popupEndingClass={popupEnterExit}
+    itemClass="rounded px-2 py-1.5 text-sm text-foreground focus:bg-accent selected:bg-accent disabled:opacity-50"
     onChange={({ value }) => { if (value !== null) props.onChange(value); }}
-    trigger={<View class={`${button} ${secondary} ${focus} min-w-32 justify-between`}>
+    trigger={<View class={`${button} ${secondary} ${focus} ${controlMotion} min-w-32 justify-between`}>
       <Text class="text-sm text-foreground">{props.items.find(item => item.value === props.value)?.title ?? props.value ?? props.placeholder}</Text>
       <Icon name="chevron" />
     </View>} />;
+}
+
+export interface SwatchItem {
+  id: number;
+  label: string;
+  color: string;
+  backgroundImage?: string;
+}
+
+export function SwatchGroup(props: {
+  label: string;
+  items: readonly SwatchItem[];
+  selectedId: number | null;
+  disabled?: boolean;
+  testIDPrefix: string;
+  onSelect: (id: number) => void;
+}) {
+  return <RadioGroup class="flex-row flex-wrap gap-2" accessibilityLabel={props.label}>
+    <Each of={props.items} key={item => item.id}>{item => {
+      const checked = () => props.selectedId === item().id;
+      return <Radio class={`size-11 shrink-0 items-center justify-center rounded-xl border-2 border-transparent checked:border-ring hover:bg-muted active:scale-[0.95] motion-reduce:active:scale-100 disabled:opacity-70 ${focus} ${controlMotion}`}
+        checked={checked()} disabled={props.disabled} accessibilityLabel={item().label}
+        tooltip={<Text class="text-xs text-popover-foreground">{item().label}</Text>}
+        testID={`${props.testIDPrefix}-${item().id}`}
+        onChange={() => props.onSelect(item().id)}>
+        <View class="size-9 items-center justify-center rounded-lg border border-border"
+          style={{ backgroundColor: item().color, backgroundImage: item().backgroundImage }}>
+          <If when={checked()}>
+            <View class="size-5 items-center justify-center rounded-full bg-primary shadow-sm">
+              <Icon name="check" tone="contrast" size={12} />
+            </View>
+          </If>
+        </View>
+      </Radio>;
+    }}</Each>
+  </RadioGroup>;
 }
 
 export function Confirm(props: {
@@ -146,8 +191,8 @@ export function Confirm(props: {
 }) {
   return (
     <Dialog open={props.open} testID={props.testID} role="alertdialog" accessibilityLabel={props.title} accessibilityDescription={props.body}
-      animation={reduceMotion() ? "none" : "fade"} onOpenChange={() => props.onCancel()}
-      class="m-auto w-[420px] max-w-[90%] rounded-xl border border-border bg-popover p-5 gap-4 shadow-lg"
+      animation={reduceMotion() ? "none" : "fade"} onOpenChange={({ open }) => { if (!open) props.onCancel(); }}
+      class="m-auto w-96 max-w-[90%] rounded-xl border border-border bg-popover p-5 gap-4 shadow-lg"
       backdropClass="bg-foreground/25">
       <Text class="text-lg font-semibold text-foreground">{props.title}</Text>
       <Text class="text-sm text-muted-foreground">{props.body}</Text>

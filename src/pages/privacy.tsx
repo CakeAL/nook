@@ -1,27 +1,36 @@
-import { signal } from "nsh";
+import { cleanup, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { Mac } from "nook-native";
+import { Mac, type IndicatorState, type IndicatorStatus } from "nook-native";
+import { errorMessage } from "../lib/format";
 import { CommandDetails } from "../ui/command-details";
 import { Button } from "../ui/controls";
 import { Group, Note, PageScroll, Row } from "../ui/layout";
 import { MenuBarSpacing } from "./menu-bar-spacing";
-import { message } from "./preference-model";
 
-interface Indicator { available: boolean; overrideState: string }
-const labels: Record<string, string> = { system: "default", shown: "indicatorShown", hidden: "indicatorHidden" };
+const labels: Record<IndicatorState, string> = {
+  system: "default",
+  shown: "indicatorShown",
+  hidden: "indicatorHidden",
+  unknown: "unknown",
+};
 
 export function PrivacyPage() {
-  const info = signal<Indicator | null>(null);
+  const info = signal<IndicatorStatus | null>(null);
   const error = signal("");
   const busy = signal(false);
   const commands = signal("");
+  let active = true;
+  cleanup(() => { active = false; });
+
   async function read() {
     error.set("");
     try {
-      info.set(await Mac.indicatorStatus() as Indicator);
-      commands.set(await Mac.indicatorCommands() as string);
+      const status = await Mac.indicatorStatus();
+      if (!active) return;
+      info.set(status);
+      commands.set(Mac.indicatorCommands());
     } catch (failure) {
-      error.set(message(failure));
+      if (active) error.set(errorMessage(failure));
     }
   }
   async function hide() {
@@ -29,19 +38,20 @@ export function PrivacyPage() {
     busy.set(true);
     error.set("");
     try {
-      info.set(await Mac.hideIndicator() as Indicator);
+      const updated = await Mac.hideIndicator();
+      if (active) info.set(updated);
     } catch (failure) {
-      error.set(message(failure));
+      if (active) error.set(errorMessage(failure));
     } finally {
-      busy.set(false);
+      if (active) busy.set(false);
     }
   }
   void read();
 
   return <PageScroll>
     <Group title={t("indicator")} detail={t("indicatorAbout")}>
-      <Row label={t(labels[info()?.overrideState ?? ""] ?? (info() ? "unknown" : "readLoading"))}
-        detail={info() ? t(info()?.available ? "indicatorRestart" : "indicatorUnavailable") : undefined} last>
+      <Row label={t(info() ? labels[info()!.overrideState] : "readLoading")}
+        detail={info() ? t(info()!.available ? "indicatorRestart" : "indicatorUnavailable") : undefined} last>
         <Button label={t("hideIndicator")} disabled={!info()?.available || info()?.overrideState === "hidden" || busy()}
           onPress={() => void hide()} />
       </Row>

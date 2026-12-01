@@ -1,30 +1,27 @@
-import { effect, Image, mount, nativeComponent, platform, Scroll, signal, Text, untracked, View } from "nsh";
+import { effect, Image, mount, platform, Scroll, signal, Text, untracked, View } from "nsh";
 import { Application, Window, titleBar } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import icon from "./assets/icon.png";
 import { AppInspector, createAppInspector } from "./src/pages/app-inspector";
 import { ApplicationSettingsPage, createApplicationSettings } from "./src/pages/application-settings";
 import { FoldersPage } from "./src/pages/folders";
-import { createPreferences, type GroupID } from "./src/pages/preference-model";
+import { createPreferences } from "./src/pages/preference-model";
 import { PreferencesPage } from "./src/pages/preferences";
 import { PrivacyPage } from "./src/pages/privacy";
 import { SensorsPage } from "./src/pages/sensors";
 import { StartupPage } from "./src/pages/startup";
 import { SystemPage } from "./src/pages/system";
+import type { SettingGroup } from "nook-native";
 import { NavigationButton } from "./src/ui/controls";
-import { SystemAccentTheme, layoutMotion } from "./src/ui/theme";
+import { SystemAccentTheme, WindowToolbar, layoutMotion } from "./src/ui/theme";
 
 const preferencePages = ["screenshot", "dock", "finder"] as const;
 const systemPages = [...preferencePages, "boot", "privacy"] as const;
 const toolPages = ["apps", "folders", "sensors"] as const;
 const utilityPages = ["system", "settings"] as const;
-const AppKitToolbar = nativeComponent<{}, { measure: { center: number } }>("nook.toolbar", {
-  props: [],
-  events: ["measure"],
-});
 type PageID = (typeof systemPages | typeof toolPages | typeof utilityPages)[number];
 
-function isPreference(page: PageID): page is GroupID {
+function isPreference(page: PageID): page is SettingGroup {
   return preferencePages.some(id => id === page);
 }
 
@@ -62,13 +59,11 @@ function App(props: { focus: number }) {
 
   return <View class="flex-1 flex-row">
     <SystemAccentTheme focus={props.focus} />
-    <If when={platform.os === "macos"}>
-      <AppKitToolbar class="absolute size-0 pointer-events-none" onMeasure={({ center }) => toolbarCenter.set(center)} />
-    </If>
+    <WindowToolbar onMeasure={center => toolbarCenter.set(center)} />
     <View class={`w-[200px] shrink-0 border-r border-border ${platform.os === "macos" ? "bg-sidebar/20" : "bg-sidebar"}`}>
       <View desktop={{ windowDrag: true }} style={{ height: toolbarCenter() * 2 }} />
       <View class="px-3.5 pt-1 pb-3 flex-row items-center gap-2">
-        <Image src={icon} style={{ width: 25, height: 25 }} />
+        <Image src={icon} class="size-6" />
         <Text class="text-base font-semibold text-foreground">{t("brand")}</Text>
       </View>
       <Scroll class="flex-1 min-h-0" contentClass="px-2.5 pb-3 gap-4">

@@ -1,15 +1,9 @@
 import { cleanup, effect, signal, Text } from "nsh";
 import { t } from "nsh/i18n";
-import { Mac } from "nook-native";
+import { Mac, type SensorSnapshot, type Vector3 } from "nook-native";
 import { Group, Note, PageScroll, Row } from "../ui/layout";
 
-type Vector = [number, number, number];
-interface SensorSnapshot {
-  lid_degrees: number | null;
-  acceleration: Vector | null;
-  gyroscope: Vector | null;
-  ambient_lux: number | null;
-}
+const axes = ["x", "y", "z"] as const;
 
 function Reading(props: { value: string | null }) {
   return <Text class={props.value === null
@@ -17,11 +11,11 @@ function Reading(props: { value: string | null }) {
     : "text-sm tabular-nums text-foreground"}>{props.value ?? t("sensorUnavailable")}</Text>;
 }
 
-function MotionRows(props: { title: string; detail: string; value: Vector | null; unit: string }) {
+function MotionRows(props: { title: string; detail: string; value: Vector3 | null; unit: string }) {
   return <Group title={props.title} detail={props.detail}>
-    <Each of={["X", "Y", "Z"]}>{(axis, index) =>
-      <Row label={axis()} last={index() === 2}>
-        <Reading value={props.value ? `${props.value[index()].toFixed(3)} ${props.unit}` : null} />
+    <Each of={axes}>{(axis, index) =>
+      <Row label={axis().toUpperCase()} last={index() === axes.length - 1}>
+        <Reading value={props.value ? `${props.value[axis()].toFixed(3)} ${props.unit}` : null} />
       </Row>
     }</Each>
   </Group>;
@@ -30,15 +24,15 @@ function MotionRows(props: { title: string; detail: string; value: Vector | null
 export function SensorsPage() {
   const snapshot = signal<SensorSnapshot | null>(null);
   const failed = signal(false);
-  const lid = () => snapshot()?.lid_degrees ?? null;
-  const lux = () => snapshot()?.ambient_lux ?? null;
+  const lid = () => snapshot()?.lidDegrees ?? null;
+  const lux = () => snapshot()?.ambientLux ?? null;
 
   effect(() => {
     let disposed = false;
     let timer: number;
     async function read() {
       try {
-        const data = await Mac.sensorSnapshot() as SensorSnapshot;
+        const data = await Mac.sensorSnapshot();
         if (disposed) return;
         snapshot.set(data);
         failed.set(false);

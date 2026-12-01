@@ -1,10 +1,6 @@
 use super::entity::BatteryInfo;
-use anyhow::{Result, anyhow};
 use plist::{Dictionary, Value};
-use std::{
-    process::Command,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::process::Command;
 
 pub(crate) fn get_battery_info() -> Option<BatteryInfo> {
     let result = Command::new("/usr/sbin/ioreg")
@@ -41,12 +37,50 @@ fn parse_battery(battery: &Dictionary) -> Option<BatteryInfo> {
         .clamp(0.0, 100.0);
     let capacity = |key| number(key).and_then(|value| u32::try_from(value).ok());
     Some(BatteryInfo {
-        current_capacity: charge as u8,
+        current_capacity: charge as u16,
         apple_raw_current_capacity: capacity("AppleRawCurrentCapacity"),
         design_capacity: capacity("DesignCapacity"),
         apple_raw_max_capacity: capacity("AppleRawMaxCapacity"),
         nominal_charge_capacity: capacity("NominalChargeCapacity"),
     })
+}
+
+pub(crate) fn checked(command: &mut Command) -> Result<Vec<u8>, String> {
+    let output = command.output().map_err(|error| error.to_string())?;
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    let detail = String::from_utf8_lossy(&output.stderr);
+    Err(if detail.trim().is_empty() {
+        format!("{:?}: {}", command.get_program(), output.status)
+    } else {
+        detail.trim().to_owned()
+    })
+}
+
+pub(crate) fn run_privileged(command: &str) -> Result<(), String> {
+    let escaped = command.replace('\\', "\\\\").replace('"', "\\\"");
+    let script = format!("do shell script \"{escaped}\" with administrator privileges");
+    let output = Command::new("/usr/bin/osascript")
+        .args(["-e", &script])
+        .output()
+        .map_err(|err| err.to_string())?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let reason = String::from_utf8_lossy(&output.stderr);
+    if reason.trim_end().ends_with("(-128)") {
+        return Err("Authorization cancelled".into());
+    }
+    Err(reason.trim().into())
+}
+
+pub(crate) fn format_uptime(uptime_seconds: u64) -> String {
+    let days = uptime_seconds / 86400;
+    let hours = (uptime_seconds % 86400) / 3600;
+    let minutes = (uptime_seconds % 3600) / 60;
+    let seconds = uptime_seconds % 60;
+    format!("{days} d, {hours} hr, {minutes} min, {seconds} sec")
 }
 
 #[cfg(test)]
@@ -82,49 +116,10 @@ mod tests {
         battery.insert("MaxCapacity".into(), Value::Integer(4800.into()));
         assert_eq!(parse_battery(&battery).unwrap().current_capacity, 50);
     }
-}
 
-pub(crate) fn checked(command: &mut Command) -> Result<Vec<u8>, String> {
-    let output = command.output().map_err(|error| error.to_string())?;
-    if output.status.success() {
-        return Ok(output.stdout);
+    #[test]
+    fn uptime_formats_days_hours_minutes_seconds() {
+        assert_eq!(format_uptime(0), "0 d, 0 hr, 0 min, 0 sec");
+        assert_eq!(format_uptime(90_061), "1 d, 1 hr, 1 min, 1 sec");
     }
-    let detail = String::from_utf8_lossy(&output.stderr);
-    Err(if detail.trim().is_empty() {
-        format!("{:?}: {}", command.get_program(), output.status)
-    } else {
-        detail.trim().to_owned()
-    })
-}
-
-pub(crate) fn calculate_time_since_boot() -> Result<String> {
-    let output = Command::new("/usr/sbin/sysctl")
-        .arg("kern.boottime")
-        .output()?;
-    let result = String::from_utf8_lossy(&output.stdout).to_string();
-    // 截取 boot 时间戳
-    let sec = result
-        .split("sec = ")
-        .nth(1)
-        .and_then(|s| s.split(',').next())
-        .ok_or(anyhow!("Failed to parse kern.boottime"))?
-        .trim()
-        .parse::<u64>()?;
-    // 获取当前 UNIX 时间戳
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-
-    // 计算 uptime（当前时间 - boottime）
-    let uptime_seconds = now.saturating_sub(sec);
-
-    // 转换为 天, 小时, 分钟, 秒
-    let days = uptime_seconds / 86400;
-    let hours = (uptime_seconds % 86400) / 3600;
-    let minutes = (uptime_seconds % 3600) / 60;
-    let seconds = uptime_seconds % 60;
-
-    // 格式化输出
-    Ok(format!(
-        "{} d, {} hr, {} min, {} sec",
-        days, hours, minutes, seconds
-    ))
 }

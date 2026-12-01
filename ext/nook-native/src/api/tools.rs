@@ -6,10 +6,15 @@ use std::{
 };
 
 use plist::Value;
-use serde_json::{Value as Json, json};
 use walkdir::WalkDir;
 
-use super::{entity::Architecture, util::checked};
+use super::{
+    entity::{
+        AccentColorInfo, AppDetails, ExtractedIcon, FolderId, FolderInfo, IndicatorState,
+        IndicatorStatus, SignatureKind,
+    },
+    util::{checked, run_privileged},
+};
 
 fn app_bundle(path: &str) -> Result<PathBuf, String> {
     let path = Path::new(path);
@@ -19,6 +24,18 @@ fn app_bundle(path: &str) -> Result<PathBuf, String> {
     path.canonicalize().map_err(|err| err.to_string())
 }
 
+fn single_component(value: &str, key: &str) -> Result<String, String> {
+    if !value.is_empty()
+        && Path::new(value)
+            .file_name()
+            .is_some_and(|name| name == value)
+    {
+        Ok(value.to_owned())
+    } else {
+        Err(format!("Missing or invalid {key}"))
+    }
+}
+
 fn bundle_value(bundle: &Path, key: &str) -> Result<String, String> {
     let plist =
         Value::from_file(bundle.join("Contents/Info.plist")).map_err(|err| err.to_string())?;
@@ -26,17 +43,11 @@ fn bundle_value(bundle: &Path, key: &str) -> Result<String, String> {
         .as_dictionary()
         .and_then(|dict| dict.get(key))
         .and_then(Value::as_string)
-        .filter(|value| {
-            !value.is_empty()
-                && Path::new(value)
-                    .file_name()
-                    .is_some_and(|name| name == *value)
-        })
         .ok_or_else(|| format!("Missing or invalid {key}"))?;
-    Ok(value.to_owned())
+    single_component(value, key)
 }
 
-pub(crate) fn inspect(path: &str) -> Result<Json, String> {
+pub(crate) fn inspect(path: &str) -> Result<AppDetails, String> {
     let bundle = app_bundle(path)?;
     let executable = bundle
         .join("Contents/MacOS")
@@ -47,26 +58,27 @@ pub(crate) fn inspect(path: &str) -> Result<Json, String> {
 
     let info = checked(Command::new("/usr/bin/file").arg("-b").arg(executable))?;
     let info = String::from_utf8_lossy(&info);
-    let architectures = [
-        ("arm64", Architecture::Arm64, "arm64"),
-        ("x86_64", Architecture::X86_64, "x86_64"),
-        ("PowerPC", Architecture::PowerPC, "PowerPC"),
-    ]
-    .into_iter()
-    .filter_map(|(needle, _, label)| info.contains(needle).then_some(label))
-    .collect::<Vec<_>>();
+    let architectures = ["arm64", "x86_64", "PowerPC"]
+        .into_iter()
+        .filter(|needle| info.contains(needle))
+        .map(str::to_owned)
+        .collect();
 
     let quarantined = is_quarantined(&bundle)?;
     let (signature, signing_details) = signature(&bundle)?;
-    let name = bundle.file_name().unwrap_or_default().to_string_lossy();
-    Ok(json!({
-        "path": bundle,
-        "name": name,
-        "architectures": architectures,
-        "quarantined": quarantined,
-        "signature": signature,
-        "signingDetails": signing_details,
-    }))
+    let name = bundle
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    Ok(AppDetails {
+        path: bundle.to_string_lossy().into_owned(),
+        name,
+        architectures,
+        quarantined,
+        signature,
+        signing_details,
+    })
 }
 
 fn is_quarantined(bundle: &Path) -> Result<bool, String> {
@@ -76,7 +88,7 @@ fn is_quarantined(bundle: &Path) -> Result<bool, String> {
         .any(|line| line == "com.apple.quarantine"))
 }
 
-fn signature(bundle: &Path) -> Result<(&'static str, String), String> {
+fn signature(bundle: &Path) -> Result<(SignatureKind, String), String> {
     let output = Command::new("/usr/bin/codesign")
         .env("LC_ALL", "C")
         .args(["-dv", "--verbose=2"])
@@ -86,21 +98,21 @@ fn signature(bundle: &Path) -> Result<(&'static str, String), String> {
     let details = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     let status = if output.status.success() {
         if details.lines().any(|line| line == "Signature=adhoc") {
-            "adHoc"
+            SignatureKind::AdHoc
         } else {
-            "signed"
+            SignatureKind::Signed
         }
     } else if details.ends_with(": code object is not signed at all") {
-        "unsigned"
+        SignatureKind::Unsigned
     } else {
-        "unknown"
+        SignatureKind::Unknown
     };
     Ok((status, details))
 }
 
-pub(crate) fn remove_quarantine(path: &str) -> Result<Json, String> {
+pub(crate) fn remove_quarantine(path: &str) -> Result<AppDetails, String> {
     let bundle = app_bundle(path)?;
-    if signature(&bundle)?.0 != "unsigned" {
+    if signature(&bundle)?.0 != SignatureKind::Unsigned {
         return Err("Choose an unsigned application".into());
     }
     if is_quarantined(&bundle)? {
@@ -113,14 +125,14 @@ pub(crate) fn remove_quarantine(path: &str) -> Result<Json, String> {
     inspect(path)
 }
 
-pub(crate) fn latest_app() -> Result<Json, String> {
+#[cfg(target_os = "macos")]
+fn added_date(path: &Path) -> Option<f64> {
     use objc2::rc::autoreleasepool;
     use objc2_foundation::{NSArray, NSDate, NSString, NSURL, NSURLAddedToDirectoryDateKey};
-    use std::time::UNIX_EPOCH;
 
-    fn added(path: &Path) -> Option<f64> {
+    autoreleasepool(|_| {
         let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str()?));
-        // Foundation owns this immutable resource key.
+        // SAFETY: Foundation owns this immutable resource key constant.
         let key = unsafe { NSURLAddedToDirectoryDateKey };
         let values = url
             .resourceValuesForKeys_error(&NSArray::from_slice(&[key]))
@@ -132,7 +144,16 @@ pub(crate) fn latest_app() -> Result<Json, String> {
                 .ok()?
                 .timeIntervalSince1970(),
         )
-    }
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn added_date(_: &Path) -> Option<f64> {
+    None
+}
+
+pub(crate) fn latest_app() -> Result<Option<AppDetails>, String> {
+    use std::time::UNIX_EPOCH;
 
     let mut roots = vec![PathBuf::from("/Applications")];
     if let Ok(home) = home() {
@@ -156,7 +177,7 @@ pub(crate) fn latest_app() -> Result<Json, String> {
             }
             if entry.file_type().is_dir() && path.extension().is_some_and(|ext| ext == "app") {
                 entries.skip_current_dir();
-                let date_added = autoreleasepool(|_| added(path));
+                let date_added = added_date(path);
                 let date = date_added.or_else(|| {
                     path.metadata()
                         .ok()?
@@ -183,8 +204,7 @@ pub(crate) fn latest_app() -> Result<Json, String> {
     });
     Ok(candidates
         .into_iter()
-        .find_map(|(_, _, path)| inspect(path.to_str()?).ok())
-        .unwrap_or(Json::Null))
+        .find_map(|(_, _, path)| inspect(path.to_str()?).ok()))
 }
 
 fn home() -> Result<PathBuf, String> {
@@ -193,7 +213,7 @@ fn home() -> Result<PathBuf, String> {
         .ok_or_else(|| "Home directory unavailable".into())
 }
 
-pub(crate) fn extract_icon(path: &str) -> Result<Json, String> {
+pub(crate) fn extract_icon(path: &str) -> Result<ExtractedIcon, String> {
     let bundle = app_bundle(path)?;
     let icon = bundle_value(&bundle, "CFBundleIconFile")?;
     let resources = bundle.join("Contents/Resources");
@@ -228,43 +248,43 @@ pub(crate) fn extract_icon(path: &str) -> Result<Json, String> {
         .create_new(true)
         .open(&icns)
         .map_err(|err| err.to_string())?;
-    let mut owns_iconset = false;
     let result = (|| -> io::Result<()> {
         io::copy(&mut source, &mut output)?;
-        fs::create_dir(&iconset)?;
-        owns_iconset = true;
-        for entry in fs::read_dir(converted)? {
-            let entry = entry?;
-            fs::copy(entry.path(), iconset.join(entry.file_name()))?;
-        }
+        fs::rename(&converted, &iconset)?;
         Ok(())
     })();
     if let Err(err) = result {
         let _ = fs::remove_file(&icns);
-        if owns_iconset {
+        if iconset.exists() {
             let _ = fs::remove_dir_all(&iconset);
         }
         return Err(err.to_string());
     }
-    Ok(json!({ "icns": icns, "iconset": iconset }))
+    Ok(ExtractedIcon {
+        icns: icns.to_string_lossy().into_owned(),
+        iconset: iconset.to_string_lossy().into_owned(),
+    })
 }
 
-fn folder(id: &str) -> Result<PathBuf, String> {
+fn folder(id: FolderId) -> Result<PathBuf, String> {
     match id {
-        "wallpapers" => Ok("/System/Library/Desktop Pictures".into()),
-        "dynamic" => Ok("/Library/Application Support/com.apple.idleassetsd/Customer".into()),
-        "recordings" => {
+        FolderId::Wallpapers => Ok("/System/Library/Desktop Pictures".into()),
+        FolderId::Dynamic => Ok("/Library/Application Support/com.apple.idleassetsd/Customer".into()),
+        FolderId::Recordings => {
             Ok(home()?
                 .join("Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings"))
         }
-        _ => Err("Unknown folder".into()),
     }
 }
 
-pub(crate) fn folder_info(id: &str) -> Result<Json, String> {
+pub(crate) fn folder_info(id: FolderId) -> Result<FolderInfo, String> {
     let path = folder(id)?;
     if !path.try_exists().map_err(|err| err.to_string())? {
-        return Ok(json!({ "path": path, "bytes": null, "complete": false }));
+        return Ok(FolderInfo {
+            path: path.to_string_lossy().into_owned(),
+            bytes: None,
+            complete: false,
+        });
     }
     let mut bytes = 0u64;
     let mut complete = true;
@@ -275,10 +295,14 @@ pub(crate) fn folder_info(id: &str) -> Result<Json, String> {
             Err(_) => complete = false,
         }
     }
-    Ok(json!({ "path": path, "bytes": bytes, "complete": complete }))
+    Ok(FolderInfo {
+        path: path.to_string_lossy().into_owned(),
+        bytes: Some(bytes),
+        complete,
+    })
 }
 
-pub(crate) fn open_folder(id: &str) -> Result<(), String> {
+pub(crate) fn open_folder(id: FolderId) -> Result<(), String> {
     checked(Command::new("/usr/bin/open").arg(folder(id)?)).map(drop)
 }
 
@@ -311,19 +335,27 @@ fn accent_writes(number: i32, hardware: bool) -> Result<[AccentWrite; 3], String
     }
 }
 
-fn accent_details(number: i32, hardware: bool) -> Json {
+fn accent_details(number: i32, hardware: bool) -> AccentColorInfo {
     let command = accent_writes(number, hardware).ok().map(|writes| {
-        writes.map(|write| match write {
-            AccentWrite::Set(key, flag, value) => format!("/usr/bin/defaults write -g {key} {flag} {value}"),
-            AccentWrite::Delete(key) => format!(
-                "(if /usr/bin/defaults read -g {key} >/dev/null 2>&1; then /usr/bin/defaults delete -g {key}; fi)"
-            ),
-        }).join(" &&\n")
+        writes
+            .map(|write| match write {
+                AccentWrite::Set(key, flag, value) => {
+                    format!("/usr/bin/defaults write -g {key} {flag} {value}")
+                }
+                AccentWrite::Delete(key) => format!(
+                    "(if /usr/bin/defaults read -g {key} >/dev/null 2>&1; then /usr/bin/defaults delete -g {key}; fi)"
+                ),
+            })
+            .join(" &&\n")
     });
-    json!({ "number": number, "hardware": hardware, "command": command })
+    AccentColorInfo {
+        number,
+        hardware,
+        command,
+    }
 }
 
-pub(crate) fn read_accent_color() -> Result<Json, String> {
+pub(crate) fn read_accent_color() -> Result<AccentColorInfo, String> {
     let values = super::settings::domain("NSGlobalDomain")?;
     let number = |key| {
         values
@@ -360,14 +392,23 @@ pub(crate) fn accent_color(number: i32, hardware: bool) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
 pub(crate) fn macos_major() -> Result<u32, String> {
-    let version = checked(Command::new("/usr/bin/sw_vers").arg("-productVersion"))?;
-    String::from_utf8_lossy(&version)
-        .trim()
-        .split('.')
-        .next()
-        .and_then(|major| major.parse().ok())
-        .ok_or_else(|| "Unknown macOS version".into())
+    use std::sync::OnceLock;
+    static MAJOR: OnceLock<Result<u32, String>> = OnceLock::new();
+    MAJOR
+        .get_or_init(|| {
+            let major = objc2_foundation::NSProcessInfo::processInfo()
+                .operatingSystemVersion()
+                .majorVersion;
+            u32::try_from(major).map_err(|_| "Unknown macOS version".to_owned())
+        })
+        .clone()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn macos_major() -> Result<u32, String> {
+    Err("macOS is required".into())
 }
 
 const INDICATOR_FLAG: &str = "AX_TRANSPARENCY_INDICATOR";
@@ -390,7 +431,7 @@ fn indicator_commands() -> [String; 2] {
     ]
 }
 
-pub(crate) fn indicator() -> Result<Json, String> {
+pub(crate) fn indicator() -> Result<IndicatorStatus, String> {
     let file = "/Library/Preferences/FeatureFlags/Domain/TCC.plist";
     let override_state = match fs::File::open(file) {
         Ok(file) => {
@@ -403,15 +444,24 @@ pub(crate) fn indicator() -> Result<Json, String> {
                         .as_dictionary()
                         .and_then(|flag| flag.get("Enabled"))
                         .and_then(Value::as_boolean)
-                        .map(|enabled| if enabled { "shown" } else { "hidden" })
-                        .unwrap_or("unknown")
+                        .map(|enabled| {
+                            if enabled {
+                                IndicatorState::Shown
+                            } else {
+                                IndicatorState::Hidden
+                            }
+                        })
+                        .unwrap_or(IndicatorState::Unknown)
                 })
-                .unwrap_or("system")
+                .unwrap_or(IndicatorState::System)
         }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => "system",
-        Err(_) => "unknown",
+        Err(err) if err.kind() == io::ErrorKind::NotFound => IndicatorState::System,
+        Err(_) => IndicatorState::Unknown,
     };
-    Ok(json!({ "available": indicator_available(), "overrideState": override_state }))
+    Ok(IndicatorStatus {
+        available: indicator_available(),
+        override_state,
+    })
 }
 
 pub(crate) fn indicator_commands_text() -> String {
@@ -420,16 +470,38 @@ pub(crate) fn indicator_commands_text() -> String {
         .join(" &&\n")
 }
 
-pub(crate) fn hide_indicator() -> Result<Json, String> {
+pub(crate) fn hide_indicator() -> Result<IndicatorStatus, String> {
     if !indicator_available() {
         return Err("This macOS build does not expose the app control indicator flag".into());
     }
     let command = indicator_commands().join(" && ");
-    let script = format!("do shell script \"{command}\" with administrator privileges");
-    checked(Command::new("/usr/bin/osascript").args(["-e", &script]))?;
+    run_privileged(&command)?;
     let current = indicator()?;
-    if current["overrideState"] != "hidden" {
+    if current.override_state != IndicatorState::Hidden {
         return Err("Unable to confirm the menu bar indicator override".into());
     }
     Ok(current)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_component_rejects_traversal_and_empty() {
+        assert_eq!(single_component("Nook", "CFBundleExecutable").unwrap(), "Nook");
+        assert!(single_component("", "CFBundleExecutable").is_err());
+        assert!(single_component("../evil", "CFBundleExecutable").is_err());
+        assert!(single_component("sub/bin", "CFBundleExecutable").is_err());
+    }
+
+    #[test]
+    fn accent_writes_validates_system_and_hardware_ranges() {
+        assert!(accent_writes(-2, false).is_ok());
+        assert!(accent_writes(6, false).is_ok());
+        assert!(accent_writes(7, false).is_err());
+        assert!(accent_writes(3, true).is_ok());
+        assert!(accent_writes(17, true).is_ok());
+        assert!(accent_writes(2, true).is_err());
+    }
 }

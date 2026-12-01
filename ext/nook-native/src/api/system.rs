@@ -1,8 +1,9 @@
 use super::{
     entity::{DiskInfo, SystemInfo},
-    util::{calculate_time_since_boot, checked, get_battery_info},
+    util::{checked, format_uptime, get_battery_info},
 };
 use std::process::Command;
+use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
 
 pub fn get_user_name() -> Option<String> {
     checked(&mut Command::new("/usr/bin/whoami"))
@@ -11,9 +12,11 @@ pub fn get_user_name() -> Option<String> {
 }
 
 pub fn get_system_info() -> SystemInfo {
-    use sysinfo::{Disks, System};
-    let mut sys = System::new_all();
-    sys.refresh_all();
+    let sys = System::new_with_specifics(
+        RefreshKind::nothing()
+            .with_cpu(CpuRefreshKind::nothing())
+            .with_memory(MemoryRefreshKind::everything()),
+    );
 
     let cpu_model = sys
         .cpus()
@@ -53,7 +56,7 @@ pub fn get_system_info() -> SystemInfo {
         total_memory: sys.total_memory(),
         total_swap: sys.total_swap(),
         sip_status,
-        time_since_boot: calculate_time_since_boot().ok(),
+        time_since_boot: Some(format_uptime(System::uptime())),
         disk_infos: disks,
         battery_info: get_battery_info(),
     }

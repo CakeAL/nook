@@ -1,11 +1,12 @@
 import { cleanup, Text, View, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { Mac } from "nook-native";
+import { Mac, type SettingEdit, type SettingGroup } from "nook-native";
+import { errorMessage } from "../lib/format";
 import { Button, Confirm, FieldInput, Segments, Toggle } from "../ui/controls";
 import { CommandDetails } from "../ui/command-details";
 import { Group, Note, PageScroll, Row } from "../ui/layout";
 import { layoutMotion } from "../ui/theme";
-import { message, type Edit, type GroupID, type Preferences, type Value } from "./preference-model";
+import { type Preferences, type Value } from "./preference-model";
 
 type FieldSpec = {
   id: string;
@@ -14,7 +15,7 @@ type FieldSpec = {
   choices?: string[];
   detail?: string;
 };
-const specs: Record<GroupID, { title: string; fields: FieldSpec[] }[]> = {
+const specs: Record<SettingGroup, { title: string; fields: FieldSpec[] }[]> = {
   screenshot: [
     { title: "saving", fields: [
       { id: "location", kind: "path" },
@@ -65,18 +66,16 @@ function valueLabel(value: Value) {
 function PreferenceRow(props: { spec: FieldSpec; model: Preferences; last: boolean }) {
   const chooserError = signal("");
   const choosing = signal(false);
-  const spec = props.spec;
-  const model = props.model;
-  const field = () => model.fields()?.[spec.id];
-  const draft = () => model.drafts()[spec.id];
+  const field = () => props.model.fields()?.[props.spec.id];
+  const draft = () => props.model.drafts()[props.spec.id];
   const value = () => draft() ? draft().value : field()?.value ?? null;
-  const disabled = () => model.busy() || !field() || field()!.invalid || field()!.available === false;
+  const disabled = () => props.model.busy() || !field() || field()!.invalid || !field()!.available;
   const detail = () => {
     const data = field();
     const label = data?.invalid ? t("invalid") :
-      model.conflict(spec.id) ? `${t("current")} · ${valueLabel(data?.value ?? null)}. ${t("conflict")}` :
-      data?.value === null && !draft() && (spec.kind === "path" || spec.kind === "flag") ? t("default") : "";
-    return [label, spec.detail ? t(data?.available === false ? "hdrUnavailable" : spec.detail) : "", chooserError()].filter(Boolean).join(" · ");
+      props.model.conflict(props.spec.id) ? `${t("current")} · ${valueLabel(data?.value as Value ?? null)}. ${t("conflict")}` :
+      data?.value === null && !draft() && (props.spec.kind === "path" || props.spec.kind === "flag") ? t("default") : "";
+    return [label, props.spec.detail ? t(data?.available === false ? "hdrUnavailable" : props.spec.detail) : "", chooserError()].filter(Boolean).join(" · ");
   };
 
   async function choose() {
@@ -85,78 +84,77 @@ function PreferenceRow(props: { spec: FieldSpec; model: Preferences; last: boole
     chooserError.set("");
     try {
       const path = await Mac.choosePath(true);
-      if (path) model.stage(spec.id, path);
+      if (path) props.model.stage(props.spec.id, path);
     } catch (error) {
-      chooserError.set(message(error));
+      chooserError.set(errorMessage(error));
     } finally {
       choosing.set(false);
     }
   }
 
   function Control() {
-    if (spec.kind === "flag") {
-      return <Toggle label={t(spec.id)} value={Boolean(value() ?? spec.fallback)}
-        disabled={disabled()} testID={`pref-${spec.id}`} onChange={next => model.stage(spec.id, next)} />;
+    if (props.spec.kind === "flag") {
+      return <Toggle label={t(props.spec.id)} value={Boolean(value() ?? props.spec.fallback)}
+        disabled={disabled()} testID={`pref-${props.spec.id}`} onChange={next => props.model.stage(props.spec.id, next)} />;
     }
-    if (spec.kind === "choice") {
-      return <Segments label={t(spec.id)} value={String(value() ?? (spec.id === "format" ? "png" : "genie"))}
-        testID={`pref-${spec.id}`}
+    if (props.spec.kind === "choice") {
+      return <Segments label={t(props.spec.id)} value={String(value() ?? (props.spec.id === "format" ? "png" : "genie"))}
+        testID={`pref-${props.spec.id}`}
         disabled={disabled()}
-        items={spec.choices!.map(choice => ({ value: choice, title: spec.id === "format" ? choice.toUpperCase() : t(choice) }))}
-        onChange={next => model.stage(spec.id, next)} />;
+        items={props.spec.choices!.map(choice => ({ value: choice, title: props.spec.id === "format" ? choice.toUpperCase() : t(choice) }))}
+        onChange={next => props.model.stage(props.spec.id, next)} />;
     }
-    if (spec.kind === "path") {
+    if (props.spec.kind === "path") {
       return <Button label={t("choose")} disabled={disabled() || choosing()} onPress={() => void choose()} testID="pref-location" />;
     }
-    return <FieldInput label={t(spec.id)} value={String(value() ?? "")} placeholder={t("default")}
-      disabled={disabled()} testID={`pref-${spec.id}`}
-      onChange={next => model.stage(spec.id, spec.kind === "text" ? next || null : next)} />;
+    return <FieldInput label={t(props.spec.id)} value={String(value() ?? "")} placeholder={t("default")}
+      disabled={disabled()} testID={`pref-${props.spec.id}`}
+      onChange={next => props.model.stage(props.spec.id, props.spec.kind === "text" ? next || null : next)} />;
   }
 
-  return <Row label={t(spec.id)}
-    detail={[spec.kind === "path" && value() !== null ? String(value()) : "", detail()].filter(Boolean).join(" · ")}
+  return <Row label={t(props.spec.id)}
+    detail={[props.spec.kind === "path" && value() !== null ? String(value()) : "", detail()].filter(Boolean).join(" · ")}
     last={props.last}><Control /></Row>;
 }
 
-export function PreferencesPage(props: { group: GroupID; model: Preferences }) {
-  const model = props.model;
-  cleanup(() => model.setCommandsOpen(false));
-  const resetSelection = signal<Edit[] | null>(null);
-  const resetPlan = signal<Edit[]>([]);
-  const pending = () => Object.keys(model.drafts()).length;
-  const conflicts = () => Object.keys(model.drafts()).some(model.conflict);
+export function PreferencesPage(props: { group: SettingGroup; model: Preferences }) {
+  cleanup(() => props.model.setCommandsOpen(false));
+  const resetSelection = signal<SettingEdit[] | null>(null);
+  const resetPlan = signal<SettingEdit[]>([]);
+  const pending = () => Object.keys(props.model.drafts()).length;
+  const conflicts = () => Object.keys(props.model.drafts()).some(props.model.conflict);
   const resetIDs = () => specs[props.group].flatMap(section => section.fields.map(field => field.id))
     .filter(id => {
-      const field = model.fields()?.[id];
-      return field && !field.invalid && field.token !== null;
+      const field = props.model.fields()?.[id];
+      return field && !field.invalid && field.token != null;
     });
 
   return <>
     <PageScroll>
-      <If when={model.readError()}>
+      <If when={props.model.readError()}>
         <View class="flex-row items-center justify-between gap-4">
-          <Note error message={model.readError()} />
-          <Button label={t("retry")} onPress={() => void model.load()} />
+          <Note error message={props.model.readError()} />
+          <Button label={t("retry")} onPress={() => void props.model.load()} />
         </View>
       </If>
-      <If when={!model.fields() && model.reading()}><Note message={t("readLoading")} /></If>
-      <If when={model.fields()}>
+      <If when={!props.model.fields() && props.model.reading()}><Note message={t("readLoading")} /></If>
+      <If when={props.model.fields()}>
         <Each of={specs[props.group]} key={section => section.title}>{section =>
           <Group title={t(section().title)}>
             <Each of={section().fields} key={field => field.id}>{(spec, index) =>
-              <PreferenceRow spec={spec()} model={model} last={index() === section().fields.length - 1} />
+              <PreferenceRow spec={spec()} model={props.model} last={index() === section().fields.length - 1} />
             }</Each>
           </Group>
         }</Each>
         <View class="flex-row items-center justify-between gap-2">
           <View class="flex-row items-center gap-2">
-            <If when={model.undoEdits().length}>
-              <Button label={t("undo")} disabled={model.busy() || model.reading() || !!pending()} onPress={() => void model.apply("undo")} />
+            <If when={props.model.undoEdits().length}>
+              <Button label={t("undo")} disabled={props.model.busy() || props.model.reading() || !!pending()} onPress={() => void props.model.apply("undo")} />
             </If>
           </View>
-          <Button testID="reset-settings" label={t("reset")} variant="plain" disabled={model.busy() || model.reading() || !!pending() || !resetIDs().length}
+          <Button testID="reset-settings" label={t("reset")} variant="plain" disabled={props.model.busy() || props.model.reading() || !!pending() || !resetIDs().length}
             onPress={() => {
-              const edits = resetIDs().map(id => ({ id, expected: model.fields()![id].token, value: null }));
+              const edits = resetIDs().map(id => ({ id, expected: props.model.fields()![id].token ?? null, value: null }));
               resetPlan.set(edits);
               resetSelection.set(edits);
             }} />
@@ -164,37 +162,37 @@ export function PreferencesPage(props: { group: GroupID; model: Preferences }) {
         <If when={conflicts()}>
           <View class="items-start gap-2">
             <Note error message={t("conflict")} />
-            <Button label={t("review")} disabled={model.busy() || model.reading()} onPress={() => model.review()} />
+            <Button label={t("review")} disabled={props.model.busy() || props.model.reading()} onPress={() => props.model.review()} />
           </View>
         </If>
-        <If when={model.issue()}><Note error message={model.issue()} /></If>
-        <If when={model.status()}><Note error={model.status() === "applyFailed"} message={t(model.status())} /></If>
-        <If when={model.status() === "applyFailed"}>
+        <If when={props.model.issue()}><Note error message={props.model.issue()} /></If>
+        <If when={props.model.status()}><Note error={props.model.status() === "applyFailed"} message={t(props.model.status())} /></If>
+        <If when={props.model.status() === "applyFailed"}>
           <View class="gap-1">
-            <Each of={model.results()} key={result => result.id}>{result =>
+            <Each of={props.model.results()} key={result => result.id}>{result =>
               <Note error={["conflict", "failed", "unconfirmed"].includes(result().status)}
                 message={`${t(result().id)} · ${t(result().status)}${result().error ? ` · ${result().error}` : ""}`} />
             }</Each>
           </View>
         </If>
-        <If when={model.refreshPending()}>
+        <If when={props.model.refreshPending()}>
           <View class="items-start gap-2">
             <Note message={t("refreshPending")} />
-            <If when={model.refreshError()}><Note error message={model.refreshError()} /></If>
-            <Button label={t(model.refreshError() ? "refreshRetry" : "refreshLater")} disabled={model.busy()} onPress={() => void model.refresh()} />
+            <If when={props.model.refreshError()}><Note error message={props.model.refreshError()} /></If>
+            <Button label={t(props.model.refreshError() ? "refreshRetry" : "refreshLater")} disabled={props.model.busy()} onPress={() => void props.model.refresh()} />
           </View>
         </If>
-        <CommandDetails onOpenChange={model.setCommandsOpen}
-          command={model.commands()} empty={pending() && !model.issue() ? t("loading") : t("commandNoChanges")} />
+        <CommandDetails onOpenChange={props.model.setCommandsOpen}
+          command={props.model.commands()} empty={pending() && !props.model.issue() ? t("loading") : t("commandNoChanges")} />
       </If>
     </PageScroll>
     <If when={pending()}>
-      <View class="h-14 px-5 flex-row items-center justify-between gap-3 border-t border-border bg-card">
+      <View class="min-h-14 py-2 px-5 flex-row items-center justify-between gap-3 border-t border-border bg-card">
         <Text class="text-sm text-muted-foreground">{t("pending", { count: pending() })}</Text>
         <View class="flex-row gap-2">
-          <Button label={t("discard")} disabled={model.busy()} onPress={() => model.discard()} />
-          <Button label={t(model.busy() ? "applying" : "apply")} variant="primary" testID="apply-changes"
-            disabled={model.busy() || model.reading() || !!model.readError() || conflicts()} onPress={() => void model.apply("draft")} />
+          <Button label={t("discard")} disabled={props.model.busy()} onPress={() => props.model.discard()} />
+          <Button label={t(props.model.busy() ? "applying" : "apply")} variant="primary" testID="apply-changes"
+            disabled={props.model.busy() || props.model.reading() || !!props.model.readError() || conflicts()} onPress={() => void props.model.apply("draft")} />
         </View>
       </View>
     </If>
@@ -202,7 +200,7 @@ export function PreferencesPage(props: { group: GroupID; model: Preferences }) {
       onCancel={() => resetSelection.set(null)} onConfirm={() => {
         const edits = resetSelection() ?? [];
         resetSelection.set(null);
-        if (edits.length) void model.apply("reset", edits);
+        if (edits.length) void props.model.apply("reset", edits);
         layoutMotion();
       }}>
       <View class="gap-1">

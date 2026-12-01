@@ -1,8 +1,9 @@
 import { Clipboard, signal, Text, View } from "nsh";
-import { Collapsible } from "nsh/base";
+import { Button as BaseButton, Collapsible } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Button, Icon } from "./controls";
 import { Note } from "./layout";
+import { controlMotion } from "./theme";
 
 export function CommandDetails(props: { command: string; empty?: string; onOpenChange?: (open: boolean) => void }) {
   const open = signal(false);
@@ -34,14 +35,14 @@ export function CommandDetails(props: { command: string; empty?: string; onOpenC
     </View>
   }>
     <View class="items-start">
-      <View role="button" focusable testID="show-commands" class="h-8 flex-row items-center gap-1 rounded-md px-2 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-        accessibilityState={{ expanded: open() }} captureKeys={["space", "enter"]} onPress={toggle}
-        onKeyDown={({ key, defaultPrevented, repeat }) => {
-          if (defaultPrevented && !repeat && (key === " " || key === "Enter")) toggle();
-        }}>
-        <Icon name="chevron" />
+      <BaseButton testID="show-commands"
+        class={`min-h-8 py-1 flex-row items-center gap-1 rounded-md px-2 hover:bg-muted active:opacity-80 focus-visible:ring-2 focus-visible:ring-ring ${controlMotion}`}
+        accessibilityLabel={t("showCommands")} onPress={toggle}>
+        <View class={`motion-safe:transition-transform motion-safe:duration-120 ${open() ? "rotate-180" : ""}`}>
+          <Icon name="chevron" />
+        </View>
         <Text class="text-sm font-medium text-foreground">{t("showCommands")}</Text>
-      </View>
+      </BaseButton>
     </View>
   </Collapsible>;
 }

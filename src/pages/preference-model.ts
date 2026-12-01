@@ -1,33 +1,29 @@
 import { announce, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { Mac } from "nook-native";
+import {
+  Mac,
+  type ChangeResultEntry,
+  type SettingEdit,
+  type SettingField,
+  type SettingGroup,
+} from "nook-native";
+import { errorMessage } from "../lib/format";
 import { layoutMotion } from "../ui/theme";
 
-export type GroupID = "screenshot" | "dock" | "finder";
 export type Value = string | boolean | number | null;
-export interface Field { value: Value; token: string | null; invalid: boolean; available?: boolean }
-type Fields = Record<string, Field>;
-export interface Edit { id: string; value: Value; expected: string | null; restoreToken?: string }
-interface Draft extends Edit { original: Value }
-interface CommandPlan { entries: { command: string }[]; refresh: string | null }
-type ResultStatus = "saved" | "conflict" | "failed" | "unconfirmed" | "unchanged";
-interface ResultEntry { id: string; status: ResultStatus; error?: string; after?: string | null }
-interface Outcome { results: ResultEntry[]; refreshError: string | null }
+type Fields = Record<string, SettingField>;
+interface Draft extends SettingEdit { original: Value }
 
-export function message(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
-
-export function createPreferences(group: GroupID) {
+export function createPreferences(group: SettingGroup) {
   const fields = signal<Fields | null>(null);
   const drafts = signal<Record<string, Draft>>({});
-  const undoEdits = signal<Edit[]>([]);
+  const undoEdits = signal<SettingEdit[]>([]);
   const reading = signal(false);
   const busy = signal(false);
   const readError = signal("");
   const issue = signal("");
   const status = signal("");
-  const results = signal<ResultEntry[]>([]);
+  const results = signal<ChangeResultEntry[]>([]);
   const commands = signal("");
   const commandsOpen = signal(false);
   const refreshPending = signal(false);
@@ -41,12 +37,12 @@ export function createPreferences(group: GroupID) {
     reading.set(true);
     readError.set("");
     try {
-      const data = await Mac.readSettings(group) as Fields;
+      const data = await Mac.readSettings(group);
       if (revision !== readRevision) return;
       if (!fields()) layoutMotion();
-      fields.set(data);
+      fields.set(Object.fromEntries(data.map(field => [field.id, field])));
     } catch (error) {
-      if (revision === readRevision) readError.set(message(error));
+      if (revision === readRevision) readError.set(errorMessage(error));
     } finally {
       if (revision === readRevision) reading.set(false);
     }
@@ -62,7 +58,12 @@ export function createPreferences(group: GroupID) {
     if (comparable === current.value && (!existing || existing.expected === current.token)) {
       delete next[id];
     } else {
-      next[id] = { id, value, expected: existing ? existing.expected : current.token, original: existing ? existing.original : current.value };
+      next[id] = {
+        id,
+        value,
+        expected: existing ? existing.expected : current.token,
+        original: existing ? existing.original : (current.value as Value),
+      };
     }
     if (Object.keys(drafts()).length !== Object.keys(next).length) layoutMotion();
     drafts.set(next);
@@ -93,7 +94,7 @@ export function createPreferences(group: GroupID) {
       const current = fields()?.[draft.id];
       if (!current || current.invalid) continue;
       if (current.value === draft.value) delete next[draft.id];
-      else next[draft.id] = { ...draft, expected: current.token, original: current.value };
+      else next[draft.id] = { ...draft, expected: current.token, original: current.value as Value };
     }
     drafts.set(next);
     issue.set("");
@@ -101,16 +102,16 @@ export function createPreferences(group: GroupID) {
     if (commandsOpen()) void loadCommands();
   }
 
-  function edits() {
+  function edits(): SettingEdit[] {
     return Object.values(drafts()).map(draft => {
       if (draft.id === "animation" || draft.id === "delay") {
         if (typeof draft.value === "string" && draft.value.trim() &&
             (!Number.isFinite(Number(draft.value)) || Number(draft.value) < 0)) {
           throw new Error(t("invalidEdit"));
         }
-        return { ...draft, value: draft.value === null ? null : Number(draft.value) };
+        return { id: draft.id, expected: draft.expected, value: draft.value === null ? null : Number(draft.value) };
       }
-      return draft;
+      return { id: draft.id, expected: draft.expected, value: draft.value };
     });
   }
 
@@ -119,13 +120,13 @@ export function createPreferences(group: GroupID) {
     commands.set("");
     if (!Object.keys(drafts()).length) return;
     try {
-      const plan = await Mac.previewChanges(group, edits()) as CommandPlan;
+      const plan = await Mac.previewChanges(group, edits());
       if (revision !== commandRevision) return;
       const lines = plan.entries.map(entry => entry.command);
       if (lines.length && plan.refresh) lines.push(`/usr/bin/killall ${plan.refresh}`);
       commands.set(lines.join(" &&\n"));
     } catch (error) {
-      if (revision === commandRevision) issue.set(message(error));
+      if (revision === commandRevision) issue.set(errorMessage(error));
     }
   }
 
@@ -135,7 +136,7 @@ export function createPreferences(group: GroupID) {
     else ++commandRevision;
   }
 
-  async function apply(mode: "draft" | "reset" | "undo", resetEdits: Edit[] = []) {
+  async function apply(mode: "draft" | "reset" | "undo", resetEdits: SettingEdit[] = []) {
     if (busy() || reading() || !fields()) return;
     issue.set("");
     status.set("");
@@ -147,7 +148,7 @@ export function createPreferences(group: GroupID) {
       if (!batch.length) return;
       busy.set(true);
       ++commandRevision;
-      const outcome = await Mac.applyChanges(group, batch, group !== "finder") as Outcome;
+      const outcome = await Mac.applyChanges(group, batch, group !== "finder");
       await load(true);
       const completed = new Set(outcome.results.filter(result => result.status === "saved" ||
         result.status === "unchanged" || result.status === "unconfirmed").map(result => result.id));
@@ -174,7 +175,7 @@ export function createPreferences(group: GroupID) {
       announce(t(status()));
       if (commandsOpen()) void loadCommands();
     } catch (error) {
-      issue.set(message(error));
+      issue.set(errorMessage(error));
     } finally {
       busy.set(false);
     }
@@ -190,7 +191,7 @@ export function createPreferences(group: GroupID) {
       status.set("refreshDone");
       announce(t("refreshDone"));
     } catch (error) {
-      refreshError.set(message(error));
+      refreshError.set(errorMessage(error));
     } finally {
       busy.set(false);
     }

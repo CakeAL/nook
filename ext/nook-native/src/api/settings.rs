@@ -6,11 +6,17 @@ use std::{
     sync::Mutex,
 };
 
+use nsh_core::JsonValue;
 use plist::{Dictionary, Value};
-use serde::{Deserialize, Serialize};
-use serde_json::{Value as Json, json};
+use serde_json::json;
 
-use super::util::checked;
+use super::{
+    entity::{
+        ChangeOutcome, ChangePlan, ChangePreviewEntry, ChangeResultEntry, ResultStatus,
+        SettingEdit, SettingField, SettingGroup,
+    },
+    util::checked,
+};
 
 const CAPTURE: &str = "com.apple.screencapture";
 const DOCK: &str = "com.apple.dock";
@@ -122,7 +128,7 @@ fn token(value: Option<&Value>) -> Result<Option<String>, String> {
 }
 
 impl Kind {
-    fn display(self, raw: &Value) -> Option<Json> {
+    fn display(self, raw: &Value) -> Option<JsonValue> {
         match self {
             Self::Directory | Self::Text | Self::Choice(_) => raw.as_string().map(|v| json!(v)),
             Self::Flag => raw.as_boolean().map(|v| json!(v)),
@@ -135,7 +141,7 @@ impl Kind {
         }
     }
 
-    fn parse(self, value: Json) -> Result<Option<Value>, String> {
+    fn parse(self, value: JsonValue) -> Result<Option<Value>, String> {
         if value.is_null() {
             return Ok(None);
         }
@@ -163,47 +169,24 @@ impl Kind {
     }
 }
 
-#[derive(Serialize)]
-struct Field {
-    value: Json,
-    token: Option<String>,
-    invalid: bool,
-    available: bool,
-}
-
-fn read_fields(
-    settings: &[Setting],
-    hdr_available: bool,
-) -> Result<BTreeMap<&'static str, Field>, String> {
+fn read_fields(settings: &[Setting], hdr_available: bool) -> Result<Vec<SettingField>, String> {
     let mut domains = BTreeMap::new();
-    let mut fields = BTreeMap::new();
+    let mut fields = Vec::with_capacity(settings.len());
     for setting in settings {
         if !domains.contains_key(setting.domain) {
             domains.insert(setting.domain, domain(setting.domain)?);
         }
         let raw = domains[setting.domain].get(setting.key);
         let value = raw.and_then(|raw| setting.kind.display(raw));
-        fields.insert(
-            setting.id,
-            Field {
-                invalid: raw.is_some() && value.is_none(),
-                available: setting.id != "hdr" || hdr_available,
-                value: value.unwrap_or(Json::Null),
-                token: token(raw)?,
-            },
-        );
+        fields.push(SettingField {
+            id: setting.id.to_owned(),
+            invalid: raw.is_some() && value.is_none(),
+            available: setting.id != "hdr" || hdr_available,
+            value: value.unwrap_or(JsonValue::Null),
+            token: token(raw)?,
+        });
     }
     Ok(fields)
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Edit {
-    id: String,
-    expected: Option<String>,
-    value: Json,
-    #[serde(default)]
-    restore_token: Option<String>,
 }
 
 struct Change<'a> {
@@ -212,7 +195,10 @@ struct Change<'a> {
     value: Option<Value>,
 }
 
-fn plan<'a>(settings: &'a [Setting<'a>], edits: Vec<Edit>) -> Result<Vec<Change<'a>>, String> {
+fn plan<'a>(
+    settings: &'a [Setting<'a>],
+    edits: Vec<SettingEdit>,
+) -> Result<Vec<Change<'a>>, String> {
     let mut seen = BTreeSet::new();
     edits
         .into_iter()
@@ -296,48 +282,81 @@ fn existing(setting: &Setting) -> Result<Option<String>, String> {
     token(domain(setting.domain)?.get(setting.key))
 }
 
-fn apply(changes: Vec<Change<'_>>, refresh: Option<&str>) -> Result<Json, String> {
+fn apply(changes: Vec<Change<'_>>, refresh: Option<&str>) -> Result<ChangeOutcome, String> {
     let _guard = WRITES.lock().map_err(|err| err.to_string())?;
-    let mut results = Vec::new();
+    let mut results = Vec::with_capacity(changes.len());
     let mut wrote = false;
     for change in changes {
-        let id = change.setting.id;
-        let result = (|| {
+        let id = change.setting.id.to_owned();
+        let entry = (|| -> Result<ChangeResultEntry, String> {
             let current = existing(change.setting)?;
             if current != change.expected {
-                return Ok(json!({ "id": id, "status": "conflict" }));
+                return Ok(ChangeResultEntry {
+                    id: id.clone(),
+                    status: ResultStatus::Conflict,
+                    error: None,
+                    after: None,
+                });
             }
             let target = token(change.value.as_ref())?;
             if current == target {
-                return Ok(json!({ "id": id, "status": "unchanged" }));
+                return Ok(ChangeResultEntry {
+                    id: id.clone(),
+                    status: ResultStatus::Unchanged,
+                    error: None,
+                    after: None,
+                });
             }
             write(change.setting, change.value.as_ref())?;
             wrote = true;
             // Undo applies only if the exact value written here is still present.
             match existing(change.setting) {
-                Ok(after) if after == target => Ok(json!({ "id": id, "status": "saved", "after": after })),
-                Ok(_) => Ok(json!({ "id": id, "status": "unconfirmed", "error": "Readback differs from the expected value" })),
-                Err(error) => Ok(json!({ "id": id, "status": "unconfirmed", "error": error })),
+                Ok(after) if after == target => Ok(ChangeResultEntry {
+                    id: id.clone(),
+                    status: ResultStatus::Saved,
+                    error: None,
+                    after,
+                }),
+                Ok(_) => Ok(ChangeResultEntry {
+                    id: id.clone(),
+                    status: ResultStatus::Unconfirmed,
+                    error: Some("Readback differs from the expected value".into()),
+                    after: None,
+                }),
+                Err(error) => Ok(ChangeResultEntry {
+                    id: id.clone(),
+                    status: ResultStatus::Unconfirmed,
+                    error: Some(error),
+                    after: None,
+                }),
             }
         })()
-        .unwrap_or_else(|error: String| json!({ "id": id, "status": "failed", "error": error }));
-        results.push(result);
+        .unwrap_or_else(|error| ChangeResultEntry {
+            id,
+            status: ResultStatus::Failed,
+            error: Some(error),
+            after: None,
+        });
+        results.push(entry);
     }
     let refresh_error = if wrote {
         refresh.and_then(|process| refresh_process(process).err())
     } else {
         None
     };
-    Ok(json!({ "results": results, "refreshError": refresh_error }))
+    Ok(ChangeOutcome {
+        results,
+        refresh_error,
+    })
 }
 
 fn refresh_process(process: &str) -> Result<(), String> {
     checked(Command::new("/usr/bin/killall").arg(process)).map(drop)
 }
 
-fn group(name: &str) -> Result<(&'static [Setting<'static>], Option<&'static str>), String> {
-    match name {
-        "screenshot" => {
+fn group(group_id: SettingGroup) -> Result<(&'static [Setting<'static>], Option<&'static str>), String> {
+    match group_id {
+        SettingGroup::Screenshot => {
             let settings = if super::tools::macos_major()? >= 27 {
                 &MODERN_SCREENSHOT_SETTINGS
             } else {
@@ -345,52 +364,60 @@ fn group(name: &str) -> Result<(&'static [Setting<'static>], Option<&'static str
             };
             Ok((settings, Some("SystemUIServer")))
         }
-        "dock" => Ok((DOCK_SETTINGS, Some("Dock"))),
-        "finder" => Ok((FINDER_SETTINGS, Some("Finder"))),
-        _ => Err(format!("Unknown setting group {name}")),
+        SettingGroup::Dock => Ok((DOCK_SETTINGS, Some("Dock"))),
+        SettingGroup::Finder => Ok((FINDER_SETTINGS, Some("Finder"))),
     }
 }
 
-pub(crate) fn read(name: &str) -> Result<Json, String> {
-    let (settings, _) = group(name)?;
-    let hdr_available = name != "screenshot" || super::tools::macos_major()? >= 26;
-    serde_json::to_value(read_fields(settings, hdr_available)?).map_err(|err| err.to_string())
+pub(crate) fn read(group_id: SettingGroup) -> Result<Vec<SettingField>, String> {
+    let (settings, _) = group(group_id)?;
+    let hdr_available =
+        group_id != SettingGroup::Screenshot || super::tools::macos_major()? >= 26;
+    read_fields(settings, hdr_available)
 }
 
-pub(crate) fn preview(name: &str, edits: Json) -> Result<Json, String> {
-    let (settings, refresh) = group(name)?;
-    let changes = plan(
-        settings,
-        serde_json::from_value(edits).map_err(|err| err.to_string())?,
-    )?;
+pub(crate) fn preview(
+    group_id: SettingGroup,
+    edits: Vec<SettingEdit>,
+) -> Result<ChangePlan, String> {
+    let (settings, refresh) = group(group_id)?;
+    let changes = plan(settings, edits)?;
     let entries = changes
         .into_iter()
         .map(|change| {
             let setting = change.setting;
             let command = command_line(arguments(setting, change.value.as_ref())?);
-            Ok(json!({
-                "id": setting.id,
-                "domain": setting.domain,
-                "key": setting.key,
-                "value": change.value.as_ref().and_then(|value| setting.kind.display(value)),
-                "command": command,
-            }))
+            Ok(ChangePreviewEntry {
+                id: setting.id.to_owned(),
+                domain: setting.domain.to_owned(),
+                key: setting.key.to_owned(),
+                value: change
+                    .value
+                    .as_ref()
+                    .and_then(|value| setting.kind.display(value))
+                    .unwrap_or(JsonValue::Null),
+                command,
+            })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    Ok(json!({ "entries": entries, "refresh": refresh }))
+    Ok(ChangePlan {
+        entries,
+        refresh: refresh.map(str::to_owned),
+    })
 }
 
-pub(crate) fn execute(name: &str, edits: Json, refresh_now: bool) -> Result<Json, String> {
-    let (settings, refresh) = group(name)?;
-    let changes = plan(
-        settings,
-        serde_json::from_value(edits).map_err(|err| err.to_string())?,
-    )?;
+pub(crate) fn execute(
+    group_id: SettingGroup,
+    edits: Vec<SettingEdit>,
+    refresh_now: bool,
+) -> Result<ChangeOutcome, String> {
+    let (settings, refresh) = group(group_id)?;
+    let changes = plan(settings, edits)?;
     apply(changes, if refresh_now { refresh } else { None })
 }
 
-pub(crate) fn refresh(name: &str) -> Result<(), String> {
-    if let Some(process) = group(name)?.1 {
+pub(crate) fn refresh(group_id: SettingGroup) -> Result<(), String> {
+    if let Some(process) = group(group_id)?.1 {
         refresh_process(process)?;
     }
     Ok(())
@@ -435,8 +462,8 @@ mod tests {
             None,
         )
         .unwrap();
-        assert_eq!(initial["results"][0]["status"], "saved");
-        assert_eq!(initial["results"][1]["status"], "saved");
+        assert_eq!(initial.results[0].status, ResultStatus::Saved);
+        assert_eq!(initial.results[1].status, ResultStatus::Saved);
         assert_eq!(
             super::domain(domain).unwrap()["location"].as_string(),
             Some("/tmp/With Spaces")
@@ -461,9 +488,32 @@ mod tests {
             None,
         )
         .unwrap();
-        assert_eq!(outcome["results"][0]["status"], "conflict");
-        assert_eq!(outcome["results"][1]["status"], "saved");
+        assert_eq!(outcome.results[0].status, ResultStatus::Conflict);
+        assert_eq!(outcome.results[1].status, ResultStatus::Saved);
         assert_eq!(existing(&path).unwrap(), None);
         assert!(existing(&flag).unwrap().is_some());
+    }
+
+    #[test]
+    fn plan_rejects_unknown_duplicate_and_invalid_values() {
+        let edit = |id: &str, value: JsonValue| SettingEdit {
+            id: id.into(),
+            value,
+            expected: None,
+            restore_token: None,
+        };
+
+        assert!(plan(DOCK_SETTINGS, vec![edit("missing", json!(true))]).is_err());
+        assert!(
+            plan(
+                DOCK_SETTINGS,
+                vec![edit("scroll", json!(true)), edit("scroll", json!(false))]
+            )
+            .is_err()
+        );
+        assert!(plan(DOCK_SETTINGS, vec![edit("animation", json!(-1.0))]).is_err());
+
+        let valid = plan(DOCK_SETTINGS, vec![edit("animation", json!(250.0))]).unwrap();
+        assert_eq!(valid[0].value, Some(Value::Real(0.25)));
     }
 }

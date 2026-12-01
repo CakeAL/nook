@@ -1,6 +1,9 @@
 import { effect, LayoutAnimation, nativeComponent, platform, reduceMotion, setTheme, type NativeComponentRef } from "nsh";
 
 export const controlMotion = "motion-safe:transition-colors motion-safe:duration-120";
+export const pressMotion = "motion-safe:transition-all motion-safe:duration-120 active:scale-[0.97] motion-reduce:active:scale-100";
+export const popupMotion = "motion-safe:transition-all motion-safe:duration-120";
+export const popupEnterExit = "opacity-0 scale-95";
 export const layoutMotion = () => {
   if (!reduceMotion()) LayoutAnimation.configureNext(LayoutAnimation.create(160, "easeInEaseOut", "opacity"));
 };
@@ -11,6 +14,16 @@ const AppearanceObserver = nativeComponent<{}, { change: SystemAccent }>("nook.s
   props: [],
   events: ["change"],
 });
+
+const AppKitToolbar = nativeComponent<{}, { measure: { center: number } }>("nook.toolbar", {
+  props: [],
+  events: ["measure"],
+});
+
+export function WindowToolbar(props: { onMeasure: (center: number) => void }) {
+  if (platform.os !== "macos") return null;
+  return <AppKitToolbar class="absolute size-0 pointer-events-none" onMeasure={({ center }) => props.onMeasure(center)} />;
+}
 
 function mix(color: RGB, end: number, weight: number) {
   return color.map(channel => Math.round(channel * (1 - weight) + end * weight));

@@ -16,7 +16,7 @@ pub(crate) fn check_update(current: &str) -> Result<Option<ReleaseInfo>, String>
         "--max-time",
         "8",
         "--user-agent",
-        "Shell-Assistant",
+        "Nook",
         GITHUB_RELEASE_API,
     ]))?;
     let release: serde_json::Value =

@@ -8,7 +8,6 @@ publish = false
 
 [dependencies]
 nsh-core = "=0.7.2"
-anyhow = "1"
 plist = "1.7"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
