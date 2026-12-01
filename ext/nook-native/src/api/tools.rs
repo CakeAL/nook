@@ -110,6 +110,7 @@ pub(crate) fn remove_quarantine(path: &str) -> Result<Json, String> {
 }
 
 pub(crate) fn latest_app() -> Result<Json, String> {
+    use objc2::rc::autoreleasepool;
     use objc2_foundation::{NSArray, NSDate, NSString, NSURL, NSURLAddedToDirectoryDateKey};
     use std::time::UNIX_EPOCH;
 
@@ -149,37 +150,36 @@ pub(crate) fn latest_app() -> Result<Json, String> {
                 }
                 continue;
             }
-            if path.extension().is_some_and(|ext| ext == "app") {
-                if entry.file_type().is_dir() {
-                    entries.skip_current_dir();
-                }
-                if !path.is_dir() {
-                    continue;
-                }
-                let date = added(path).or_else(|| {
-                    Some(
-                        path.metadata()
-                            .ok()?
-                            .created()
-                            .ok()?
-                            .duration_since(UNIX_EPOCH)
-                            .ok()?
-                            .as_secs_f64(),
-                    )
+            if entry.file_type().is_dir() && path.extension().is_some_and(|ext| ext == "app") {
+                entries.skip_current_dir();
+                let date_added = autoreleasepool(|_| added(path));
+                let date = date_added.or_else(|| {
+                    path.metadata()
+                        .ok()?
+                        .created()
+                        .ok()?
+                        .duration_since(UNIX_EPOCH)
+                        .ok()
+                        .map(|age| age.as_secs_f64())
                 });
-                candidates.push((date.unwrap_or(f64::NEG_INFINITY), entry.into_path()));
+                candidates.push((
+                    date_added.is_some(),
+                    date.unwrap_or(f64::NEG_INFINITY),
+                    entry.into_path(),
+                ));
             }
         }
     }
     candidates.sort_unstable_by(|left, right| {
         right
             .0
-            .total_cmp(&left.0)
-            .then_with(|| left.1.cmp(&right.1))
+            .cmp(&left.0)
+            .then_with(|| right.1.total_cmp(&left.1))
+            .then_with(|| left.2.cmp(&right.2))
     });
     Ok(candidates
         .into_iter()
-        .find_map(|(_, path)| inspect(path.to_str()?).ok())
+        .find_map(|(_, _, path)| inspect(path.to_str()?).ok())
         .unwrap_or(Json::Null))
 }
 
