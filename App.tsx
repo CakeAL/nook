@@ -1,4 +1,4 @@
-import { effect, Image, mount, Scroll, signal, Text, untracked, View } from "nsh";
+import { effect, Image, mount, platform, Scroll, signal, Text, untracked, View } from "nsh";
 import { Application, Window, titleBar } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import icon from "./assets/icon.png";
@@ -53,9 +53,9 @@ function App(props: { focus: number }) {
       onPress={() => navigate(props.id)} />;
   }
 
-  return <View class="flex-1 flex-row bg-background">
+  return <View class="flex-1 flex-row">
     <SystemAccentTheme />
-    <View class="w-[200px] shrink-0 border-r border-border bg-sidebar">
+    <View class={`w-[200px] shrink-0 border-r border-border ${platform.os === "macos" ? "bg-sidebar/20" : "bg-sidebar"}`}>
       <View desktop={{ windowDrag: true }} style={{ height: Math.max(titleBar().height, 36) }} />
       <View class="px-3.5 pt-2 pb-4 flex-row items-center gap-2">
         <Image src={icon} style={{ width: 25, height: 25 }} />
@@ -75,7 +75,7 @@ function App(props: { focus: number }) {
         <Each of={utilityPages}>{id => <Nav id={id()} />}</Each>
       </View>
     </View>
-    <View class="flex-1 min-w-0 min-h-0">
+    <View class={`flex-1 min-w-0 min-h-0 ${platform.os === "macos" ? "bg-background/72 dark:bg-background/78" : "bg-background"}`}>
       <View desktop={{ windowDrag: true }} class="px-5 justify-end pb-2"
         style={{ minHeight: Math.max(titleBar().height + 21, 57), paddingRight: Math.max(titleBar().right, 20) }}>
         <Text role="header" class="text-2xl font-semibold text-foreground">{t(current())}</Text>
@@ -96,7 +96,7 @@ function App(props: { focus: number }) {
 mount(() => {
   Application.setQuitMode("lastWindowClosed");
   const focus = signal(0);
-  return <Window id="main" title={t("brand")} titleBar={{ style: "hidden", height: 36 }}
+  return <Window id="main" backdrop={platform.os === "macos" ? "sidebar" : "none"} title={t("brand")} titleBar={{ style: "hidden", height: 36 }}
     minSize={{ width: 800, height: 600 }} defaultSize={{ width: 880, height: 660 }} restoreBounds
     onFocusChange={({ focused }) => { if (focused) focus.update(value => value + 1); }}>
     <App focus={focus()} />
