@@ -381,7 +381,7 @@ fn indicator_commands() -> [String; 2] {
     [
         format!("/bin/mkdir -p {INDICATOR_FOLDER}"),
         format!(
-            "/usr/bin/defaults write {INDICATOR_DOMAIN} {INDICATOR_FLAG} -dict-add Enabled '<false/>'"
+            "/usr/bin/defaults write {INDICATOR_DOMAIN} {INDICATOR_FLAG} -dict Enabled -bool false"
         ),
     ]
 }
