@@ -12,9 +12,16 @@ interface AppDetails {
   name: string;
   architectures: string[];
   quarantined: boolean;
-  signature: "signed" | "unsigned" | "unknown";
+  signature: "signed" | "adHoc" | "unsigned" | "unknown";
   signingDetails: string;
 }
+
+const signatureLabels: Record<AppDetails["signature"], string> = {
+  signed: "signaturePresent",
+  adHoc: "signatureAdHoc",
+  unsigned: "signatureUnsigned",
+  unknown: "unknown",
+};
 
 export function createAppInspector() {
   const app = signal<AppDetails | null>(null);
@@ -151,7 +158,9 @@ export function AppInspector(props: { inspector: ReturnType<typeof createAppInsp
         <Row label={t("quarantine")}>
           <Text class="text-sm text-foreground">{t(selected().quarantined ? "present" : "absent")}</Text>
         </Row>
-        <Row label={t("signature")} detail={selected().signingDetails || t("unknown")} last />
+        <Row label={t("signature")} detail={selected().signingDetails} last>
+          <Text class="text-sm text-foreground">{t(signatureLabels[selected().signature])}</Text>
+        </Row>
       </Group>}
     </If>
     <If when={app()}>

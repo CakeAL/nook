@@ -85,7 +85,11 @@ fn signature(bundle: &Path) -> Result<(&'static str, String), String> {
         .map_err(|err| err.to_string())?;
     let details = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     let status = if output.status.success() {
-        "signed"
+        if details.lines().any(|line| line == "Signature=adhoc") {
+            "adHoc"
+        } else {
+            "signed"
+        }
     } else if details.ends_with(": code object is not signed at all") {
         "unsigned"
     } else {
