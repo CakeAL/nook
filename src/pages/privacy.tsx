@@ -4,6 +4,7 @@ import { Mac } from "nook-native";
 import { CommandDetails } from "../ui/command-details";
 import { Button } from "../ui/controls";
 import { Group, Note, PageScroll, Row } from "../ui/layout";
+import { MenuBarSpacing } from "./menu-bar-spacing";
 import { message } from "./preference-model";
 
 interface Indicator { available: boolean; overrideState: string }
@@ -50,5 +51,6 @@ export function PrivacyPage() {
       <If when={!info()}><Button label={t("retry")} onPress={() => void read()} /></If>
     </If>
     <If when={commands()}><CommandDetails command={commands()} /></If>
+    <MenuBarSpacing />
   </PageScroll>;
 }
