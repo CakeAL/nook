@@ -42,6 +42,8 @@
   "extensions": "Show all filename extensions",
   "hiddenFiles": "Show hidden files",
   "quitFinder": "Allow ⌘Q to quit Finder",
+  "preventNetworkStores": "Prevent writing .DS_Store on network shares",
+  "networkStoresNote": "Apple recommends logging out and back in after changing this setting for SMB shares.",
   "default": "System default",
   "set": "Custom value",
   "invalid": "Unexpected stored value",

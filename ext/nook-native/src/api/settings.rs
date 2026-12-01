@@ -15,6 +15,7 @@ use super::util::checked;
 const CAPTURE: &str = "com.apple.screencapture";
 const DOCK: &str = "com.apple.dock";
 const FINDER: &str = "com.apple.finder";
+const DESKTOP_SERVICES: &str = "com.apple.desktopservices";
 const GLOBAL: &str = "NSGlobalDomain";
 static WRITES: Mutex<()> = Mutex::new(());
 
@@ -85,8 +86,19 @@ const FINDER_SETTINGS: &[Setting<'static>] = &[
     setting!("statusBar", FINDER, "ShowStatusBar", Kind::Flag),
     setting!("extensions", GLOBAL, "AppleShowAllExtensions", Kind::Flag),
     setting!("hiddenFiles", FINDER, "AppleShowAllFiles", Kind::Flag),
-    setting!("fullPathInTitle", FINDER, "_FXShowPosixPathInTitle", Kind::Flag),
+    setting!(
+        "fullPathInTitle",
+        FINDER,
+        "_FXShowPosixPathInTitle",
+        Kind::Flag
+    ),
     setting!("quitFinder", FINDER, "QuitMenuItem", Kind::Flag),
+    setting!(
+        "preventNetworkStores",
+        DESKTOP_SERVICES,
+        "DSDontWriteNetworkStores",
+        Kind::Flag
+    ),
 ];
 
 pub(crate) fn domain(name: &str) -> Result<Dictionary, String> {

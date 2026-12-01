@@ -42,6 +42,8 @@
   "extensions": "显示所有文件扩展名",
   "hiddenFiles": "显示隐藏文件",
   "quitFinder": "允许用 ⌘Q 退出访达",
+  "preventNetworkStores": "阻止在网络磁盘上写入 .DS_Store",
+  "networkStoresNote": "更改 SMB 共享的此选项后，Apple 建议注销并重新登录。",
   "default": "系统默认",
   "set": "自定义值",
   "invalid": "已存值类型异常",

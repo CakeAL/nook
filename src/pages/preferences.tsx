@@ -51,6 +51,7 @@ const specs: Record<GroupID, { title: string; fields: FieldSpec[] }[]> = {
     ] },
     { title: "behavior", fields: [
       { id: "quitFinder", kind: "flag", fallback: false },
+      { id: "preventNetworkStores", kind: "flag", fallback: false, detail: "networkStoresNote" },
     ] },
   ],
 };
