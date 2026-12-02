@@ -23,4 +23,5 @@ objc2 = "0.6"
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFDictionary", "CFNumber", "CFPreferences", "CFPropertyList", "CFRunLoop", "CFString"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["block2", "objc2-core-foundation", "NSAccessibilityProtocols", "NSAppearance", "NSApplication", "NSColor", "NSColorSpace", "NSCell", "NSControl", "NSLayoutConstraint", "NSResponder", "NSSwitch", "NSToolbar", "NSView", "NSWindow"] }
 objc2-foundation = "0.3"
-objc2-io-kit = { version = "0.3", default-features = false, features = ["hid", "libc"] }
+objc2-io-kit = { version = "0.3", default-features = false, features = ["hid", "hidsystem", "libc"] }
+libc = "0.2"

@@ -11,6 +11,7 @@ import boot from "../../assets/icons/boot.svg";
 import privacy from "../../assets/icons/privacy.svg";
 import apps from "../../assets/icons/apps.svg";
 import folders from "../../assets/icons/folders.svg";
+import cleaning from "../../assets/icons/cleaning.svg";
 import sensors from "../../assets/icons/sensors.svg";
 import system from "../../assets/icons/system.svg";
 import settings from "../../assets/icons/settings.svg";
@@ -18,7 +19,7 @@ import chevron from "../../assets/icons/chevron.svg";
 import check from "../../assets/icons/check.svg";
 import { controlMotion, popupEnterExit, popupMotion, pressMotion } from "./theme";
 
-const icons = { screenshot, dock, finder, desktop, keyboard, appearance, boot, privacy, apps, folders, sensors, system, settings, chevron, check };
+const icons = { screenshot, dock, finder, desktop, keyboard, appearance, boot, privacy, apps, folders, sensors, cleaning, system, settings, chevron, check };
 export type IconName = keyof typeof icons;
 
 export function Icon(props: { name: IconName; active?: boolean; tone?: "default" | "active" | "contrast"; size?: number }) {

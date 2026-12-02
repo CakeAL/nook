@@ -1034,6 +1034,7 @@ name = "nook-native"
 version = "0.1.0"
 dependencies = [
  "block2",
+ "libc",
  "nsh-core",
  "nsh-platform-macos",
  "objc2",

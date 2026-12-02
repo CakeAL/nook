@@ -2,6 +2,8 @@ use nsh_core::prelude::*;
 
 mod api;
 #[cfg(target_os = "macos")]
+mod macos_cleaning;
+#[cfg(target_os = "macos")]
 mod macos_hid;
 #[cfg(target_os = "macos")]
 mod macos_sensors;
@@ -23,9 +25,9 @@ use api::{
     boot,
     entity::{
         AccentColorInfo, AppDataLocation, AppDetails, BootAction, BootOptions, ChangeOutcome,
-        ChangePlan, ExtractedIcon, FolderId, FolderInfo, IndicatorStatus, LegacyPreferences,
-        MenuBarSpacingStatus, ReleaseInfo, SensorSnapshot, SettingEdit, SettingField,
-        SettingGroup, SpacingChoice, SpacingHostValues, SystemInfo, TccService,
+        ChangePlan, CleaningStart, ExtractedIcon, FolderId, FolderInfo, IndicatorStatus,
+        LegacyPreferences, MenuBarSpacingStatus, ReleaseInfo, SensorSnapshot, SettingEdit,
+        SettingField, SettingGroup, SpacingChoice, SpacingHostValues, SystemInfo, TccService,
     },
     menu_spacing, settings, system, tools, updater,
 };
@@ -85,6 +87,44 @@ impl Mac {
         return work(|| macos_sensors::read().map(Some)).await;
         #[cfg(not(target_os = "macos"))]
         Ok(None)
+    }
+
+    /// Temporarily disables the built-in keyboard and trackpad as one operation.
+    pub async fn start_cleaning(seconds: u32) -> Result<CleaningStart, String> {
+        #[cfg(target_os = "macos")]
+        return work(move || macos_cleaning::start(seconds)).await;
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = seconds;
+            Ok(CleaningStart {
+                remaining_seconds: 0,
+                issue: Some(api::entity::CleaningIssue::Unsupported),
+            })
+        }
+    }
+
+    /// Reads the remaining duration of the active cleaning session.
+    pub async fn cleaning_remaining() -> Result<u32, String> {
+        #[cfg(target_os = "macos")]
+        return work(macos_cleaning::remaining).await;
+        #[cfg(not(target_os = "macos"))]
+        Ok(0)
+    }
+
+    /// Ends the cleaning session and returns the built-in inputs to macOS.
+    pub async fn stop_cleaning() -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        return work(macos_cleaning::stop).await;
+        #[cfg(not(target_os = "macos"))]
+        Ok(())
+    }
+
+    /// Requests Input Monitoring and opens its macOS settings panel.
+    pub async fn open_cleaning_permissions() -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        return work(macos_cleaning::open_permissions).await;
+        #[cfg(not(target_os = "macos"))]
+        Ok(())
     }
 
     /// Reads old Flutter theme and language from the app's persistent domain.

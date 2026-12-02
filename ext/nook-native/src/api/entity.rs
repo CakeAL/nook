@@ -1,5 +1,25 @@
 use nsh_core::{JsonValue, prelude::*};
 
+/// Reason why cleaning mode could not take control of the built-in devices.
+#[derive(Debug, Clone, Copy, PropEnum)]
+pub enum CleaningIssue {
+    /// The Mac has no recognized built-in keyboard and trackpad pair.
+    Unsupported,
+    /// Input Monitoring access is required or has not taken effect.
+    Permission,
+    /// A built-in device is in use or could not be locked.
+    DeviceBusy,
+}
+
+/// Result of attempting to start a cleaning session.
+#[derive(JsObject)]
+pub struct CleaningStart {
+    /// Seconds remaining in the active session, rounded up.
+    pub remaining_seconds: u32,
+    /// A device or permission issue when the session could not start.
+    pub issue: Option<CleaningIssue>,
+}
+
 /// Supported system preference group identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum SettingGroup {

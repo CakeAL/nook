@@ -5,6 +5,7 @@ import icon from "./assets/icon.png";
 import { AppInspector, createAppInspector } from "./src/pages/app-inspector";
 import { AppearancePage } from "./src/pages/appearance";
 import { ApplicationSettingsPage, createApplicationSettings } from "./src/pages/application-settings";
+import { CleaningPage } from "./src/pages/cleaning";
 import { FoldersPage } from "./src/pages/folders";
 import { createPreferences } from "./src/pages/preference-model";
 import { PreferencesPage } from "./src/pages/preferences";
@@ -18,7 +19,7 @@ import { SystemAccentTheme, WindowToolbar, layoutMotion } from "./src/ui/theme";
 
 const preferencePages = ["screenshot", "dock", "finder", "desktop", "keyboard"] as const;
 const systemPages = [...preferencePages, "appearance", "boot", "privacy"] as const;
-const toolPages = ["apps", "folders", "sensors"] as const;
+const toolPages = ["apps", "folders", "sensors", "cleaning"] as const;
 const utilityPages = ["system", "settings"] as const;
 type PageID = (typeof systemPages | typeof toolPages | typeof utilityPages)[number];
 
@@ -72,7 +73,7 @@ function App(props: { focus: number }) {
       <Scroll class="flex-1 min-h-0" contentClass="px-2.5 pb-3 gap-4">
         <View class="gap-0.5">
           <Text class="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">{t("tools")}</Text>
-          <Each of={toolPages.filter(id => id !== "sensors" || platform.os === "macos")}>{id => <Nav id={id()} />}</Each>
+          <Each of={platform.os === "macos" ? toolPages : toolPages.filter(id => id !== "sensors" && id !== "cleaning")}>{id => <Nav id={id()} />}</Each>
         </View>
         <View class="gap-0.5">
           <Text class="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">{t("preferences")}</Text>
@@ -97,6 +98,7 @@ function App(props: { focus: number }) {
       <If when={current() === "apps"}><AppInspector inspector={inspector} /></If>
       <If when={current() === "folders"}><FoldersPage /></If>
       <If when={current() === "sensors"}><SensorsPage /></If>
+      <If when={current() === "cleaning"}><CleaningPage /></If>
       <If when={current() === "system"}><SystemPage /></If>
       <If when={current() === "settings"}><ApplicationSettingsPage settings={settings} /></If>
     </View>
