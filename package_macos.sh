@@ -34,7 +34,11 @@ for key in CFBundleIconName CFBundleIconFile; do
 done
 rm "$resources/AppIcon.icns"
 
-# Refresh the signature after changing the bundle's resources and Info.plist.
+# Remove local symbols from the release executable before the final signature.
+executable="$(plutil -extract CFBundleExecutable raw "$plist")"
+/usr/bin/strip -x "$app/Contents/MacOS/$executable"
+
+# Refresh the signature after changing the executable and bundle resources.
 signing=(--timestamp=none)
 if [[ "$identity" != "-" ]]; then
   signing=(--timestamp)
