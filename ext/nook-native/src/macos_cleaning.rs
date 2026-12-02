@@ -2,13 +2,22 @@ use crate::{
     api::entity::{CleaningIssue, CleaningStart},
     macos_hid::{OpenDevice, Service},
 };
-use objc2_core_foundation::{CFBoolean, CFNumber, CFString};
+use objc2_core_foundation::{
+    CFBoolean, CFMachPort, CFNumber, CFRetained, CFRunLoop, CFRunLoopSource, CFString,
+    kCFRunLoopCommonModes,
+};
+use objc2_core_graphics::{
+    CGEvent, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy,
+    CGEventType, CGRequestPostEventAccess,
+};
 use objc2_io_kit::{
     IOHIDAccessType, IOHIDCheckAccess, IOHIDRequestAccess, IOHIDRequestType,
     kIOHIDOptionsTypeSeizeDevice, kIOReturnNotPermitted, kIOReturnNotPrivileged,
 };
 use std::{
+    ffi::c_void,
     process::Command,
+    ptr::{self, NonNull},
     sync::{OnceLock, mpsc},
     thread,
     time::Duration,
@@ -52,16 +61,22 @@ pub(crate) fn stop() -> Result<(), String> {
         .map_err(|_| "Could not end the cleaning session.".into())
 }
 
-pub(crate) fn open_permissions() -> Result<(), String> {
-    IOHIDRequestAccess(IOHIDRequestType::ListenEvent);
+pub(crate) fn open_permissions(accessibility: bool) -> Result<(), String> {
+    let pane = if accessibility {
+        CGRequestPostEventAccess();
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    } else {
+        IOHIDRequestAccess(IOHIDRequestType::ListenEvent);
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
+    };
     let status = Command::new("/usr/bin/open")
-        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+        .arg(pane)
         .status()
         .map_err(|error| error.to_string())?;
     if status.success() {
         Ok(())
     } else {
-        Err("Could not open Input Monitoring settings.".into())
+        Err("Could not open Privacy & Security settings.".into())
     }
 }
 
@@ -196,7 +211,80 @@ fn input_kind(service: &Service) -> Option<Input> {
     }
 }
 
-fn seize_builtin_inputs() -> Result<Vec<OpenDevice>, CleaningIssue> {
+struct CleaningInputs {
+    _keyboard: KeyboardFilter,
+    _devices: Vec<OpenDevice>,
+}
+
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    fn AXIsProcessTrusted() -> bool;
+}
+
+fn has_accessibility_access() -> bool {
+    // SAFETY: this parameterless query checks the calling process.
+    unsafe { AXIsProcessTrusted() }
+}
+
+struct KeyboardFilter {
+    tap: CFRetained<CFMachPort>,
+    source: CFRetained<CFRunLoopSource>,
+}
+
+impl KeyboardFilter {
+    fn start() -> Result<Self, CleaningIssue> {
+        let event_mask = [
+            CGEventType::KeyDown,
+            CGEventType::KeyUp,
+            CGEventType::FlagsChanged,
+        ]
+        .into_iter()
+        .fold(0, |mask, event| mask | (1 << event.0));
+        // SAFETY: the callback uses no borrowed context and never retains the event.
+        let tap = unsafe {
+            CGEvent::tap_create(
+                CGEventTapLocation::SessionEventTap,
+                CGEventTapPlacement::HeadInsertEventTap,
+                CGEventTapOptions::Default,
+                event_mask,
+                Some(discard_keyboard_event),
+                ptr::null_mut(),
+            )
+        }
+        .ok_or(CleaningIssue::DeviceBusy)?;
+        let source = CFMachPort::new_run_loop_source(None, Some(&tap), 0)
+            .ok_or(CleaningIssue::DeviceBusy)?;
+        let run_loop = CFRunLoop::main().ok_or(CleaningIssue::DeviceBusy)?;
+        // SAFETY: Core Foundation provides an immutable, process-lifetime run loop mode.
+        run_loop.add_source(Some(&source), unsafe { kCFRunLoopCommonModes });
+        let filter = Self { tap, source };
+        CGEvent::tap_is_enabled(&filter.tap)
+            .then_some(filter)
+            .ok_or(CleaningIssue::DeviceBusy)
+    }
+}
+
+impl Drop for KeyboardFilter {
+    fn drop(&mut self) {
+        CGEvent::tap_enable(&self.tap, false);
+        self.source.invalidate();
+        self.tap.invalidate();
+    }
+}
+
+extern "C-unwind" fn discard_keyboard_event(
+    _proxy: CGEventTapProxy,
+    kind: CGEventType,
+    event: NonNull<CGEvent>,
+    _context: *mut c_void,
+) -> *mut CGEvent {
+    match kind {
+        CGEventType::KeyDown | CGEventType::KeyUp | CGEventType::FlagsChanged => ptr::null_mut(),
+        _ => event.as_ptr(),
+    }
+}
+
+fn seize_builtin_inputs() -> Result<CleaningInputs, CleaningIssue> {
     let targets: Vec<_> = Service::matching(c"IOHIDDevice")
         .filter_map(|service| Some((input_kind(&service)?, service.device()?)))
         .collect();
@@ -205,24 +293,39 @@ fn seize_builtin_inputs() -> Result<Vec<OpenDevice>, CleaningIssue> {
     {
         return Err(CleaningIssue::Unsupported);
     }
-    if IOHIDCheckAccess(IOHIDRequestType::ListenEvent) != IOHIDAccessType::Granted {
+    let can_listen = || IOHIDCheckAccess(IOHIDRequestType::ListenEvent) == IOHIDAccessType::Granted;
+    if !can_listen() {
         return Err(CleaningIssue::Permission);
     }
+    if !has_accessibility_access() {
+        return Err(CleaningIssue::Accessibility);
+    }
 
-    // Collect transactionally: the first failure closes all devices already seized.
-    targets
-        .into_iter()
-        .map(|(_, device)| {
-            OpenDevice::open(device, kIOHIDOptionsTypeSeizeDevice).map_err(|status| {
-                let status = status as u32;
-                if status == kIOReturnNotPermitted || status == kIOReturnNotPrivileged {
-                    CleaningIssue::Permission
-                } else {
-                    CleaningIssue::DeviceBusy
-                }
-            })
-        })
-        .collect()
+    // macOS reserves exclusive keyboard access for privileged clients. Filter
+    // key events in the session and seize only built-in pointer and auxiliary HID devices.
+    let mut devices = Vec::new();
+    for (kind, device) in targets {
+        if kind == Input::Keyboard {
+            continue;
+        }
+        match OpenDevice::open(device, kIOHIDOptionsTypeSeizeDevice) {
+            Ok(device) => devices.push(device),
+            // Auxiliary interfaces are optional. The trackpad and key filter
+            // must both succeed before a session may be reported as active.
+            Err(_) if kind == Input::Auxiliary => {}
+            Err(status) if status as u32 == kIOReturnNotPermitted && !can_listen() => {
+                return Err(CleaningIssue::Permission);
+            }
+            Err(status) if status as u32 == kIOReturnNotPrivileged => {
+                return Err(CleaningIssue::DeviceRestricted);
+            }
+            Err(_) => return Err(CleaningIssue::DeviceBusy),
+        }
+    }
+    Ok(CleaningInputs {
+        _keyboard: KeyboardFilter::start()?,
+        _devices: devices,
+    })
 }
 
 #[cfg(test)]

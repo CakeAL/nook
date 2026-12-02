@@ -16,6 +16,8 @@ const durationKey = "cleaningTimeoutSeconds";
 const issueMessages: Record<CleaningIssue, string> = {
   unsupported: "cleaningUnsupported",
   permission: "cleaningPermission",
+  accessibility: "cleaningAccessibility",
+  deviceRestricted: "cleaningDeviceRestricted",
   deviceBusy: "cleaningDeviceBusy",
 };
 
@@ -27,6 +29,7 @@ export function CleaningPage() {
   const issue = signal<CleaningIssue | null>(null);
   const error = signal("");
   const locked = () => remaining() > 0;
+  const needsAccessibility = () => issue() === "accessibility";
   let disposed = false;
   let pollPending = false;
   let revision = 0;
@@ -125,7 +128,7 @@ export function CleaningPage() {
     error.set("");
     busy.set(true);
     try {
-      await Mac.openCleaningPermissions();
+      await Mac.openCleaningPermissions(needsAccessibility());
     } catch {
       if (!disposed) error.set("cleaningSettingsFailed");
     } finally {
@@ -151,8 +154,8 @@ export function CleaningPage() {
       <Button label={t(locked() ? "cleaningUnlock" : "cleaningStart")} variant="primary"
         disabled={!ready() || busy()} onPress={() => void toggleCleaning()} testID="cleaning-toggle" />
       <If when={issue()}>{value => <Note message={t(issueMessages[value()])} error />}</If>
-      <If when={issue() === "permission"}>
-        <Button label={t("cleaningPermissionButton")} disabled={busy()}
+      <If when={issue() === "permission" || needsAccessibility()}>
+        <Button label={t(needsAccessibility() ? "cleaningAccessibilityButton" : "cleaningPermissionButton")} disabled={busy()}
           onPress={() => void openPermissions()} testID="cleaning-permission" />
       </If>
       <If when={error()}>{value => <Note message={t(value())} error />}</If>

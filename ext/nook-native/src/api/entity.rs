@@ -7,6 +7,10 @@ pub enum CleaningIssue {
     Unsupported,
     /// Input Monitoring access is required or has not taken effect.
     Permission,
+    /// Accessibility access is required to filter session keyboard events.
+    Accessibility,
+    /// macOS disallows the built-in trackpad being seized.
+    DeviceRestricted,
     /// A built-in device is in use or could not be locked.
     DeviceBusy,
 }

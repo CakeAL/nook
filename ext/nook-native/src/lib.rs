@@ -119,12 +119,15 @@ impl Mac {
         Ok(())
     }
 
-    /// Requests Input Monitoring and opens its macOS settings panel.
-    pub async fn open_cleaning_permissions() -> Result<(), String> {
+    /// Opens the Input Monitoring or Accessibility panel required by cleaning mode.
+    pub async fn open_cleaning_permissions(accessibility: bool) -> Result<(), String> {
         #[cfg(target_os = "macos")]
-        return work(macos_cleaning::open_permissions).await;
+        return work(move || macos_cleaning::open_permissions(accessibility)).await;
         #[cfg(not(target_os = "macos"))]
-        Ok(())
+        {
+            let _ = accessibility;
+            Ok(())
+        }
     }
 
     /// Reads old Flutter theme and language from the app's persistent domain.

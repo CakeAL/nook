@@ -260,7 +260,8 @@ test("folders and appearance are separate navigation pages", async () => {
 
 test("keyboard cleaning remembers the duration and supports permission retry and early unlock", async () => {
   let seconds = 0;
-  let permitted = false;
+  let inputMonitoring = false;
+  let accessibility = false;
   const choices: number[] = [];
   const app = await open("./App.tsx", { width: 800, height: 600, platform: "macos", modules: {
     [native]: {
@@ -270,11 +271,15 @@ test("keyboard cleaning remembers the duration and supports permission retry and
       "Mac.cleaningRemaining": () => seconds,
       "Mac.startCleaning": (duration: number) => {
         choices.push(duration);
-        if (!permitted) return { remainingSeconds: 0, issue: "permission" };
+        if (!inputMonitoring) return { remainingSeconds: 0, issue: "permission" };
+        if (!accessibility) return { remainingSeconds: 0, issue: "accessibility" };
         seconds = duration;
         return { remainingSeconds: seconds, issue: null };
       },
-      "Mac.openCleaningPermissions": () => { permitted = true; },
+      "Mac.openCleaningPermissions": (openAccessibility: boolean) => {
+        if (openAccessibility) accessibility = true;
+        else inputMonitoring = true;
+      },
       "Mac.stopCleaning": () => { seconds = 0; },
     },
   } });
@@ -284,13 +289,16 @@ test("keyboard cleaning remembers the duration and supports permission retry and
   await app.waitFor("id:cleaning-permission");
   expect(choices).toEqual([60]);
   await app.press("id:cleaning-permission");
+  await app.press("id:cleaning-toggle");
+  await app.waitFor("role:button[Open Accessibility permissions…]");
+  await app.press("id:cleaning-permission");
   await app.press("id:cleaning-duration-120");
   await app.press("id:nav-apps");
   await app.press("id:nav-cleaning");
   await app.waitFor("text:Unlocked");
   await app.press("id:cleaning-toggle");
   await app.waitFor("text:Unlocks in 120 s");
-  expect(choices).toEqual([60, 120]);
+  expect(choices).toEqual([60, 60, 120]);
   await app.press("id:cleaning-toggle");
   await app.waitFor("text:Unlocked");
   expect(seconds).toBe(0);
