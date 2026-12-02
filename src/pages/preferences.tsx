@@ -38,14 +38,14 @@ const specs: Record<SettingGroup, { title: string; fields: FieldSpec[] }[]> = {
       { id: "scroll", kind: "flag", fallback: false },
       { id: "highlight", kind: "flag", fallback: false },
       { id: "sizeLock", kind: "flag", fallback: false },
-      { id: "staticOnly", kind: "flag", fallback: false },
+      { id: "staticOnly", kind: "flag", fallback: false, detail: "staticOnlyNote" },
       { id: "dimHidden", kind: "flag", fallback: false },
       { id: "noBouncing", kind: "flag", fallback: false },
       { id: "minimize", kind: "choice", defaultChoice: "genie", choices: ["genie", "scale", "suck"] },
     ] },
     { title: "autoHide", fields: [
       { id: "animation", kind: "number" },
-      { id: "delay", kind: "number" },
+      { id: "delay", kind: "number", detail: "dockDelayNote" },
     ] },
   ],
   finder: [
