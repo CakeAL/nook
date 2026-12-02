@@ -1,6 +1,6 @@
 {
   "name": "Nook",
-  "id": "com.cakeal.shellAssistant",
+  "id": "com.cakeal.nook",
   "version": "1.2.0",
   "build": 1,
   "dependencies": {

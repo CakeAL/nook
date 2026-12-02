@@ -1,8 +1,10 @@
 # 暗格 Nook
 
-暗格是果壳助手的新版 macOS 工具箱，用来调整系统偏好、检查应用，以及查看硬件和系统信息。
+暗格是一个 macOS 工具箱，可以查看macOS的一些隐藏功能；用来调整系统偏好、检查应用，以及查看硬件和系统信息。
 
-[下载发布版本](https://github.com/CakeAL/nook/releases) · [迁移方案与验收记录](doc/nsh-migration.md)
+![](./pic/app.jpg)
+
+[下载发布版本](https://github.com/CakeAL/nook/releases)
 
 Native Shell 版本支持 macOS 14 及更新版本，分别提供 Apple 芯片和 Intel 的 DMG。较早的 macOS 可使用 [1.1.0](https://github.com/CakeAL/nook/releases/tag/v1.1.0)。部分系统调整依赖机型和 macOS 版本，具体条件显示在相应页面。
 

@@ -32,7 +32,7 @@ for key in CFBundleIconName CFBundleIconFile; do
   value="$(plutil -extract "$key" raw "$stage/icon.plist")"
   plutil -replace "$key" -string "$value" "$plist"
 done
-rm "$resources/AppIcon.icns"
+rm -f "$resources/AppIcon.icns"
 
 # Remove local symbols from the release executable before the final signature.
 executable="$(plutil -extract CFBundleExecutable raw "$plist")"

@@ -20,15 +20,28 @@ use std::{
     ffi::c_void,
     process::Command,
     ptr::{self, NonNull},
-    sync::{OnceLock, mpsc},
+    sync::{Mutex, OnceLock, mpsc},
     thread,
     time::Duration,
 };
 
 const WAKE_CHECK: Duration = Duration::from_millis(250);
 const SYSTEM_DEFINED: CGEventType = CGEventType(NSEventType::SystemDefined.0 as u32);
-// IOKit/hidsystem/IOLLEvent.h: NX_SUBTYPE_AUX_CONTROL_BUTTONS.
+// IOKit/hidsystem/IOLLEvent.h: NX_SUBTYPE_AUX_CONTROL_BUTTONS & NX_SUBTYPE_EJECT_KEY.
 const AUX_CONTROL_BUTTONS: i16 = 8;
+const EJECT_KEY: i16 = 10;
+const TAP_LOCATIONS: [CGEventTapLocation; 2] = [
+    CGEventTapLocation::HIDEventTap,
+    CGEventTapLocation::SessionEventTap,
+];
+
+struct ActiveTap(CFRetained<CFMachPort>);
+
+// SAFETY: CFMachPort supports cross-thread enable/invalidation, and
+// KeyboardFilter::drop clears the slot before invalidating its port.
+unsafe impl Send for ActiveTap {}
+
+static ACTIVE_TAP: Mutex<Option<ActiveTap>> = Mutex::new(None);
 
 enum Operation {
     Start(Duration),
@@ -237,6 +250,28 @@ struct KeyboardFilter {
 }
 
 impl KeyboardFilter {
+    fn try_location(location: CGEventTapLocation, event_mask: u64) -> Option<Self> {
+        // SAFETY: the callback uses no borrowed context and never retains the event.
+        let tap = unsafe {
+            CGEvent::tap_create(
+                location,
+                CGEventTapPlacement::HeadInsertEventTap,
+                CGEventTapOptions::Default,
+                event_mask,
+                Some(discard_keyboard_event),
+                ptr::null_mut(),
+            )
+        }?;
+        let source = CFMachPort::new_run_loop_source(None, Some(&tap), 0)?;
+        let run_loop = CFRunLoop::main()?;
+        *ACTIVE_TAP.lock().unwrap_or_else(|err| err.into_inner()) = Some(ActiveTap(tap.clone()));
+        // SAFETY: Core Foundation provides an immutable, process-lifetime run loop mode.
+        run_loop.add_source(Some(&source), unsafe { kCFRunLoopCommonModes });
+        CGEvent::tap_enable(&tap, true);
+        let filter = Self { tap, source };
+        CGEvent::tap_is_enabled(&filter.tap).then_some(filter)
+    }
+
     fn start() -> Result<Self, CleaningIssue> {
         let event_mask = [
             CGEventType::KeyDown,
@@ -246,32 +281,16 @@ impl KeyboardFilter {
         ]
         .into_iter()
         .fold(0, |mask, event| mask | (1 << event.0));
-        // SAFETY: the callback uses no borrowed context and never retains the event.
-        let tap = unsafe {
-            CGEvent::tap_create(
-                CGEventTapLocation::SessionEventTap,
-                CGEventTapPlacement::HeadInsertEventTap,
-                CGEventTapOptions::Default,
-                event_mask,
-                Some(discard_keyboard_event),
-                ptr::null_mut(),
-            )
-        }
-        .ok_or(CleaningIssue::DeviceBusy)?;
-        let source = CFMachPort::new_run_loop_source(None, Some(&tap), 0)
-            .ok_or(CleaningIssue::DeviceBusy)?;
-        let run_loop = CFRunLoop::main().ok_or(CleaningIssue::DeviceBusy)?;
-        // SAFETY: Core Foundation provides an immutable, process-lifetime run loop mode.
-        run_loop.add_source(Some(&source), unsafe { kCFRunLoopCommonModes });
-        let filter = Self { tap, source };
-        CGEvent::tap_is_enabled(&filter.tap)
-            .then_some(filter)
+        TAP_LOCATIONS
+            .into_iter()
+            .find_map(|location| Self::try_location(location, event_mask))
             .ok_or(CleaningIssue::DeviceBusy)
     }
 }
 
 impl Drop for KeyboardFilter {
     fn drop(&mut self) {
+        *ACTIVE_TAP.lock().unwrap_or_else(|err| err.into_inner()) = None;
         CGEvent::tap_enable(&self.tap, false);
         self.source.invalidate();
         self.tap.invalidate();
@@ -285,6 +304,14 @@ extern "C-unwind" fn discard_keyboard_event(
     _context: *mut c_void,
 ) -> *mut CGEvent {
     match kind {
+        CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput => {
+            if let Ok(guard) = ACTIVE_TAP.try_lock()
+                && let Some(active) = guard.as_ref()
+            {
+                CGEvent::tap_enable(&active.0, true);
+            }
+            event.as_ptr()
+        }
         CGEventType::KeyDown | CGEventType::KeyUp | CGEventType::FlagsChanged => ptr::null_mut(),
         SYSTEM_DEFINED
             if autoreleasepool(|_| {
@@ -292,7 +319,7 @@ extern "C-unwind" fn discard_keyboard_event(
                 let event = unsafe { event.as_ref() };
                 NSEvent::eventWithCGEvent(event).is_some_and(|event| {
                     event.r#type() == NSEventType::SystemDefined
-                        && event.subtype().0 == AUX_CONTROL_BUTTONS
+                        && matches!(event.subtype().0, AUX_CONTROL_BUTTONS | EJECT_KEY)
                 })
             }) =>
         {
@@ -355,12 +382,16 @@ mod tests {
         use objc2_app_kit::NSEventModifierFlags;
         use objc2_foundation::NSPoint;
 
+        assert_eq!(TAP_LOCATIONS[0], CGEventTapLocation::HIDEventTap);
+        assert_eq!(TAP_LOCATIONS[1], CGEventTapLocation::SessionEventTap);
+
         autoreleasepool(|_| {
-            // Volume up and play/pause share this subtype. Mouse and power
-            // notifications have their own subtype in IOLLEvent.h.
+            // Volume up, play/pause, and eject share SystemDefined with mouse
+            // and power notifications, which have their own subtype in IOLLEvent.h.
             for (subtype, data, discarded) in [
                 (8, 0x00000a00, true),
                 (8, 0x00100a00, true),
+                (10, 0, true),
                 (7, 0, false),
                 (1, 0, false),
             ] {
@@ -379,6 +410,22 @@ mod tests {
                     } else {
                         event.as_ptr()
                     }
+                );
+            }
+
+            let ns_event = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+                NSEventType::SystemDefined, NSPoint::new(0.0, 0.0), NSEventModifierFlags::empty(),
+                0.0, 0, None, 8, 0, 0,
+            ).unwrap();
+            let event = ns_event.CGEvent().unwrap();
+            let event = NonNull::from(&*event);
+            for disabled_kind in [
+                CGEventType::TapDisabledByTimeout,
+                CGEventType::TapDisabledByUserInput,
+            ] {
+                assert_eq!(
+                    discard_keyboard_event(ptr::null_mut(), disabled_kind, event, ptr::null_mut()),
+                    event.as_ptr()
                 );
             }
         });
