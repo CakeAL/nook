@@ -2,6 +2,8 @@ use crate::{
     api::entity::{CleaningIssue, CleaningStart},
     macos_hid::{OpenDevice, Service},
 };
+use objc2::rc::autoreleasepool;
+use objc2_app_kit::{NSEvent, NSEventType};
 use objc2_core_foundation::{
     CFBoolean, CFMachPort, CFNumber, CFRetained, CFRunLoop, CFRunLoopSource, CFString,
     kCFRunLoopCommonModes,
@@ -24,6 +26,9 @@ use std::{
 };
 
 const WAKE_CHECK: Duration = Duration::from_millis(250);
+const SYSTEM_DEFINED: CGEventType = CGEventType(NSEventType::SystemDefined.0 as u32);
+// IOKit/hidsystem/IOLLEvent.h: NX_SUBTYPE_AUX_CONTROL_BUTTONS.
+const AUX_CONTROL_BUTTONS: i16 = 8;
 
 enum Operation {
     Start(Duration),
@@ -237,6 +242,7 @@ impl KeyboardFilter {
             CGEventType::KeyDown,
             CGEventType::KeyUp,
             CGEventType::FlagsChanged,
+            SYSTEM_DEFINED,
         ]
         .into_iter()
         .fold(0, |mask, event| mask | (1 << event.0));
@@ -280,6 +286,18 @@ extern "C-unwind" fn discard_keyboard_event(
 ) -> *mut CGEvent {
     match kind {
         CGEventType::KeyDown | CGEventType::KeyUp | CGEventType::FlagsChanged => ptr::null_mut(),
+        SYSTEM_DEFINED
+            if autoreleasepool(|_| {
+                // SAFETY: Quartz lends a live CGEvent for the duration of this callback.
+                let event = unsafe { event.as_ref() };
+                NSEvent::eventWithCGEvent(event).is_some_and(|event| {
+                    event.r#type() == NSEventType::SystemDefined
+                        && event.subtype().0 == AUX_CONTROL_BUTTONS
+                })
+            }) =>
+        {
+            ptr::null_mut()
+        }
         _ => event.as_ptr(),
     }
 }
@@ -331,6 +349,40 @@ fn seize_builtin_inputs() -> Result<CleaningInputs, CleaningIssue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discards_media_events_but_preserves_unrelated_system_events() {
+        use objc2_app_kit::NSEventModifierFlags;
+        use objc2_foundation::NSPoint;
+
+        autoreleasepool(|_| {
+            // Volume up and play/pause share this subtype. Mouse and power
+            // notifications have their own subtype in IOLLEvent.h.
+            for (subtype, data, discarded) in [
+                (8, 0x00000a00, true),
+                (8, 0x00100a00, true),
+                (7, 0, false),
+                (1, 0, false),
+            ] {
+                let ns_event = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+                    NSEventType::SystemDefined, NSPoint::new(0.0, 0.0), NSEventModifierFlags::empty(),
+                    0.0, 0, None, subtype, data, 0,
+                ).unwrap();
+                let event = ns_event.CGEvent().unwrap();
+                let event = NonNull::from(&*event);
+                let result =
+                    discard_keyboard_event(ptr::null_mut(), SYSTEM_DEFINED, event, ptr::null_mut());
+                assert_eq!(
+                    result,
+                    if discarded {
+                        ptr::null_mut()
+                    } else {
+                        event.as_ptr()
+                    }
+                );
+            }
+        });
+    }
 
     #[test]
     fn worker_releases_inputs_without_a_ui_poll_and_on_manual_stop() {
