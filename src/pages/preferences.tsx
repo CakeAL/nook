@@ -1,5 +1,5 @@
 import { cleanup, Text, View, signal } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { Mac, type SettingEdit, type SettingGroup } from "nook-native";
 import { errorMessage } from "../lib/format";
 import { Button, Confirm, FieldInput, Segments, Toggle } from "../ui/controls";
@@ -9,16 +9,16 @@ import { layoutMotion } from "../ui/theme";
 import { type Preferences, type Value } from "./preference-model";
 
 type FieldSpec = {
-  id: string;
+  id: TranslationKey;
   kind: "flag" | "choice" | "text" | "number" | "path";
   fallback?: boolean;
   choices?: string[];
   defaultChoice?: string;
-  choiceLabels?: Record<string, string>;
-  detail?: string;
-  unavailableDetail?: string;
+  choiceLabels?: Partial<Record<string, TranslationKey>>;
+  detail?: TranslationKey;
+  unavailableDetail?: TranslationKey;
 };
-const specs: Record<SettingGroup, { title: string; fields: FieldSpec[] }[]> = {
+const specs: Record<SettingGroup, { title: TranslationKey; fields: FieldSpec[] }[]> = {
   screenshot: [
     { title: "saving", fields: [
       { id: "location", kind: "path" },
@@ -41,7 +41,8 @@ const specs: Record<SettingGroup, { title: string; fields: FieldSpec[] }[]> = {
       { id: "staticOnly", kind: "flag", fallback: false, detail: "staticOnlyNote" },
       { id: "dimHidden", kind: "flag", fallback: false },
       { id: "noBouncing", kind: "flag", fallback: false },
-      { id: "minimize", kind: "choice", defaultChoice: "genie", choices: ["genie", "scale", "suck"] },
+      { id: "minimize", kind: "choice", defaultChoice: "genie", choices: ["genie", "scale", "suck"],
+        choiceLabels: { genie: "genie", scale: "scale", suck: "suck" } },
     ] },
     { title: "autoHide", fields: [
       { id: "animation", kind: "number" },
@@ -150,11 +151,10 @@ function PreferenceRow(props: { spec: FieldSpec; model: Preferences; last: boole
       return <Segments label={t(props.spec.id)} value={String(value() ?? props.spec.defaultChoice ?? props.spec.choices![0])}
         testID={`pref-${props.spec.id}`}
         disabled={disabled()}
-        items={props.spec.choices!.map(choice => ({
-          value: choice,
-          title: props.spec.choiceLabels ? t(props.spec.choiceLabels[choice]) :
-            props.spec.id === "format" ? choice.toUpperCase() : t(choice),
-        }))}
+        items={props.spec.choices!.map(choice => {
+          const label = props.spec.choiceLabels?.[choice];
+          return { value: choice, title: label ? t(label) : choice.toUpperCase() };
+        })}
         onChange={next => props.model.stage(props.spec.id, next)} />;
     }
     if (props.spec.kind === "path") {
@@ -176,7 +176,12 @@ export function PreferencesPage(props: { group: SettingGroup; model: Preferences
   const resetPlan = signal<SettingEdit[]>([]);
   const pending = () => Object.keys(props.model.drafts()).length;
   const conflicts = () => Object.keys(props.model.drafts()).some(props.model.conflict);
-  const resetIDs = () => specs[props.group].flatMap(section => section.fields.map(field => field.id))
+  const fields = () => specs[props.group].flatMap(section => section.fields);
+  const fieldLabel = (id: string) => {
+    const field = fields().find(field => field.id === id);
+    return field ? t(field.id) : id;
+  };
+  const resetIDs = () => fields().map(field => field.id)
     .filter(id => {
       const field = props.model.fields()?.[id];
       return field && !field.invalid && field.token != null;
@@ -219,12 +224,12 @@ export function PreferencesPage(props: { group: SettingGroup; model: Preferences
           </View>
         </If>
         <If when={props.model.issue()}><Note error message={props.model.issue()} /></If>
-        <If when={props.model.status()}><Note error={props.model.status() === "applyFailed"} message={t(props.model.status())} /></If>
+        <If when={props.model.status()}>{status => <Note error={status() === "applyFailed"} message={t(status())} />}</If>
         <If when={props.model.status() === "applyFailed"}>
           <View class="gap-1">
             <Each of={props.model.results()} key={result => result.id}>{result =>
               <Note error={["conflict", "failed", "unconfirmed"].includes(result().status)}
-                message={`${t(result().id)} · ${t(result().status)}${result().error ? ` · ${result().error}` : ""}`} />
+                message={`${fieldLabel(result().id)} · ${t(result().status)}${result().error ? ` · ${result().error}` : ""}`} />
             }</Each>
           </View>
         </If>
@@ -258,8 +263,8 @@ export function PreferencesPage(props: { group: SettingGroup; model: Preferences
       }}>
       <View class="gap-1">
         <Each of={resetPlan()} key={edit => edit.id}>{edit =>
-          <Row label={t(edit().id)} last>
-            <Toggle label={t(edit().id)} value={resetSelection()?.some(item => item.id === edit().id) ?? false} onChange={value =>
+          <Row label={fieldLabel(edit().id)} last>
+            <Toggle label={fieldLabel(edit().id)} value={resetSelection()?.some(item => item.id === edit().id) ?? false} onChange={value =>
               resetSelection.update(selected => value ? [...(selected ?? []), edit()] : (selected ?? []).filter(item => item.id !== edit().id))} />
           </Row>
         }</Each>

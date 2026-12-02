@@ -1,5 +1,5 @@
 import { announce, signal, Text, View } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { Mac, type AppDataLocation, type AppDetails, type SignatureKind, type TccService } from "nook-native";
 import { errorMessage, formatBytes } from "../lib/format";
 import { CommandDetails } from "../ui/command-details";
@@ -7,14 +7,14 @@ import { Button, Choice, Confirm, Disclosure, Icon } from "../ui/controls";
 import { Group, Note, PageScroll, Row } from "../ui/layout";
 import { controlMotion, layoutMotion } from "../ui/theme";
 
-const signatureLabels: Record<SignatureKind, string> = {
+const signatureLabels: Record<SignatureKind, TranslationKey> = {
   signed: "signaturePresent",
   adHoc: "signatureAdHoc",
   unsigned: "signatureUnsigned",
   unknown: "unknown",
 };
 
-const tccServices: { value: TccService; label: string }[] = [
+const tccServices: { value: TccService; label: TranslationKey }[] = [
   { value: "all", label: "tccAll" },
   { value: "camera", label: "tccCamera" },
   { value: "microphone", label: "tccMicrophone" },
@@ -22,7 +22,7 @@ const tccServices: { value: TccService; label: string }[] = [
   { value: "accessibility", label: "tccAccessibility" },
 ];
 
-const categoryLabels: Record<string, string> = {
+const categoryLabels: Partial<Record<string, TranslationKey>> = {
   applicationSupport: "catApplicationSupport",
   preferences: "catPreferences",
   caches: "catCaches",
@@ -205,6 +205,11 @@ export function createAppInspector() {
   };
 }
 
+function categoryLabel(category: string) {
+  const key = categoryLabels[category];
+  return key ? t(key) : category;
+}
+
 function shellQuote(path: string) {
   return "'" + path.replaceAll("'", "'\\''") + "'";
 }
@@ -288,7 +293,7 @@ export function AppInspector(props: { inspector: ReturnType<typeof createAppInsp
               </If>
               <If when={!props.inspector.locationsBusy() && props.inspector.locations().length}>
                 <Each of={props.inspector.locations()} key={item => item.path}>{(item, index) =>
-                  <Row label={t(categoryLabels[item().category] ?? item().category)}
+                  <Row label={categoryLabel(item().category)}
                     detail={`${item().path}\n${[formatBytes(item().bytes), item().complete ? "" : t("partialSize")].filter(Boolean).join(" · ")}`}
                     last={index() === props.inspector.locations().length - 1}>
                     <Button label={t("openFolder")} onPress={() => void props.inspector.openDataPath(item().path)} />

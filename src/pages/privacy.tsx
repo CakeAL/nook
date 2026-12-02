@@ -1,5 +1,5 @@
 import { cleanup, signal } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { Mac, type IndicatorState, type IndicatorStatus } from "nook-native";
 import { errorMessage } from "../lib/format";
 import { CommandDetails } from "../ui/command-details";
@@ -7,7 +7,7 @@ import { Button } from "../ui/controls";
 import { Group, Note, PageScroll, Row } from "../ui/layout";
 import { MenuBarSpacing } from "./menu-bar-spacing";
 
-const labels: Record<IndicatorState, string> = {
+const labels: Record<IndicatorState, TranslationKey> = {
   system: "default",
   shown: "indicatorShown",
   hidden: "indicatorHidden",

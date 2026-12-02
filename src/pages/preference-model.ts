@@ -24,7 +24,7 @@ export function createPreferences(group: SettingGroup) {
   const busy = signal(false);
   const readError = signal("");
   const issue = signal("");
-  const status = signal("");
+  const status = signal<"undone" | "applied" | "applyFailed" | "refreshDone" | null>(null);
   const results = signal<ChangeResultEntry[]>([]);
   const commands = signal("");
   const commandsOpen = signal(false);
@@ -69,7 +69,7 @@ export function createPreferences(group: SettingGroup) {
     }
     if (Object.keys(drafts()).length !== Object.keys(next).length) layoutMotion();
     drafts.set(next);
-    status.set("");
+    status.set(null);
     results.set([]);
     issue.set("");
     if (commandsOpen()) void loadCommands();
@@ -79,7 +79,7 @@ export function createPreferences(group: SettingGroup) {
     layoutMotion();
     drafts.set({});
     issue.set("");
-    status.set("");
+    status.set(null);
     results.set([]);
     ++commandRevision;
     commands.set("");
@@ -145,7 +145,7 @@ export function createPreferences(group: SettingGroup) {
   async function apply(mode: "draft" | "reset" | "undo", resetEdits: SettingEdit[] = []) {
     if (busy() || reading() || !fields()) return;
     issue.set("");
-    status.set("");
+    status.set(null);
     results.set([]);
     try {
       const batch = mode === "undo" ? undoEdits() :
@@ -177,8 +177,9 @@ export function createPreferences(group: SettingGroup) {
       }
       results.set(outcome.results);
       const complete = outcome.results.every(result => result.status === "saved" || result.status === "unchanged");
-      status.set(complete ? mode === "undo" ? "undone" : "applied" : "applyFailed");
-      announce(t(status()));
+      const statusKey = complete ? mode === "undo" ? "undone" : "applied" : "applyFailed";
+      status.set(statusKey);
+      announce(t(statusKey));
       if (commandsOpen()) void loadCommands();
     } catch (error) {
       issue.set(errorMessage(error));

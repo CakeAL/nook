@@ -1,5 +1,5 @@
 import { announce, cleanup, signal, Text, View } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { Mac, type AccentColorInfo } from "nook-native";
 import { errorMessage } from "../lib/format";
 import { CommandDetails } from "../ui/command-details";
@@ -11,12 +11,11 @@ const imacColors = [
   ["red", "#CC3338"], ["purple", "#484D7C"], ["orange", "#BD542D"],
 ] as const;
 const multicolor = "linear-gradient(135deg, #F74F9E, #F7821B, #FFC726, #62BA46, #007AFF, #953D96)";
-const accentGroups: {
-  name: string;
-  hardware: boolean;
-  note?: string;
-  colors: readonly (readonly [number, string, string])[];
-}[] = [
+type AccentGroup = {
+  note?: TranslationKey;
+  colors: readonly (readonly [number, TranslationKey, string])[];
+} & ({ hardware: true; name: string } | { hardware: false; name: TranslationKey });
+const accentGroups: AccentGroup[] = [
   { name: "systemColors", hardware: false, colors: [
     [-2, "multicolor", "#007AFF"], [4, "blue", "#007AFF"], [5, "purple", "#953D96"],
     [6, "pink", "#F74F9E"], [0, "red", "#E0383E"], [1, "orange", "#F7821B"],
@@ -71,7 +70,10 @@ function AccentPalette() {
   return <>
     <Group title={t("accent")} detail={t("restartNote")}>
       <Each of={accentGroups} key={group => group.name}>{(group, index) => {
-        const label = () => group().hardware ? group().name : t(group().name);
+        const label = () => {
+          const value = group();
+          return value.hardware ? value.name : t(value.name);
+        };
         const items = () => group().colors.map(([id, name, color]) => ({
           id,
           label: t(name),

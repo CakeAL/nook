@@ -1,5 +1,5 @@
 import { cleanup, signal, Text, View } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { Mac, type DiskInfo, type SystemInfo } from "nook-native";
 import { errorMessage, formatBytes } from "../lib/format";
 import { Button, UsageBar } from "../ui/controls";
@@ -15,7 +15,7 @@ function maximumCapacityPercent(nominal: number | null | undefined, design: numb
   return `${(nominal / design * 100).toFixed(2)}%`;
 }
 
-function DataRows(props: { values: [string, string | number | null | undefined][] }) {
+function DataRows(props: { values: [TranslationKey, string | number | null | undefined][] }) {
   return <Each of={props.values} key={item => item[0]}>{(item, index) =>
     <Row label={t(item()[0])} last={index() === props.values.length - 1}>
       <Text class="max-w-72 text-sm text-foreground">{item()[1] ?? t("unknown")}</Text>

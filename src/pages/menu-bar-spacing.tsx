@@ -1,5 +1,5 @@
 import { announce, cleanup, signal, Text, View } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import {
   Mac,
   type MenuBarSpacingStatus,
@@ -11,7 +11,7 @@ import { Button, Icon, Segments, type IconName } from "../ui/controls";
 import { Group, Note, Row } from "../ui/layout";
 
 const presets: readonly SpacingChoice[] = ["system", "compact", "tighter"];
-const labels: Record<SpacingPreset, string> = {
+const labels: Record<SpacingPreset, TranslationKey> = {
   system: "default",
   compact: "spacingCompact",
   tighter: "spacingTighter",

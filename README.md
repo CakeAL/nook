@@ -29,7 +29,7 @@ Native Shell 版本支持 macOS 14 及更新版本，分别提供 Apple 芯片�
 
 ## 开发
 
-需要 NSH 0.7.2、Rust 和 Xcode 命令行工具。将 NSH 加入 PATH 后，在仓库根目录运行以下命令。[NSH 安装说明](https://nsh.dev/docs/installation)
+需要 NSH 0.8.0、Rust 和 Xcode 命令行工具。将 NSH 加入 PATH 后，在仓库根目录运行以下命令。[NSH 安装说明](https://nsh.dev/docs/installation)
 
 ```sh
 nsh run --target macos

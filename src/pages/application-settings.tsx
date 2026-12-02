@@ -1,5 +1,5 @@
 import { appInfo, openUrl, setColorScheme, signal, Storage, Text, View } from "nsh";
-import { setLocale, t } from "nsh/i18n";
+import { setLocale, t, type TranslationKey } from "nsh/i18n";
 import { Mac, type ReleaseInfo } from "nook-native";
 import { errorMessage } from "../lib/format";
 import { Button, Choice } from "../ui/controls";
@@ -8,7 +8,7 @@ import { layoutMotion } from "../ui/theme";
 
 type Mode = "system" | "light" | "dark";
 type Language = "en" | "zh";
-const modeLabels: Record<Mode, string> = { system: "themeSystem", light: "themeLight", dark: "themeDark" };
+const modeLabels: Record<Mode, TranslationKey> = { system: "themeSystem", light: "themeLight", dark: "themeDark" };
 const releasesUrl = "https://github.com/CakeAL/nook/releases";
 
 export function createApplicationSettings() {
@@ -16,7 +16,7 @@ export function createApplicationSettings() {
   const language = signal<Language>("en");
   const release = signal<ReleaseInfo | null>(null);
   const updateBusy = signal(false);
-  const updateStatus = signal("");
+  const updateStatus = signal<"updateAvailable" | "upToDate" | null>(null);
   const updateError = signal("");
   const preferencesError = signal("");
   const ready = signal(false);
@@ -114,6 +114,11 @@ export function createApplicationSettings() {
 export type ApplicationSettings = ReturnType<typeof createApplicationSettings>;
 
 export function ApplicationSettingsPage(props: { settings: ApplicationSettings }) {
+  const updateDetail = () => {
+    const release = props.settings.release();
+    if (release) return t("updateAvailable", { version: release.tagName });
+    return props.settings.updateStatus() === "upToDate" ? t("upToDate") : undefined;
+  };
   return <PageScroll>
     <Group title={t("appearance")}>
       <Row label={t("theme")}>
@@ -129,7 +134,7 @@ export function ApplicationSettingsPage(props: { settings: ApplicationSettings }
     </Group>
     <If when={props.settings.preferencesError()}><Note message={props.settings.preferencesError()} error /></If>
     <Group title={t("about")}>
-      <Row label={t("version")} detail={props.settings.updateStatus() ? t(props.settings.updateStatus(), { version: props.settings.release()?.tagName }) : undefined} last>
+      <Row label={t("version")} detail={updateDetail()} last>
         <Text class="text-sm text-foreground">{props.settings.version ?? t("unknown")}</Text>
       </Row>
     </Group>

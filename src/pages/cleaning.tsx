@@ -1,5 +1,5 @@
 import { announce, cleanup, effect, signal, Storage, Text, View } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { Mac, type CleaningIssue } from "nook-native";
 import { Button, Segments } from "../ui/controls";
 import { Group, Note, PageScroll, Row } from "../ui/layout";
@@ -11,9 +11,9 @@ const durations = [
   { value: "120", label: "cleaning2Minutes" },
   { value: "180", label: "cleaning3Minutes" },
   { value: "300", label: "cleaning5Minutes" },
-];
+] as const;
 const durationKey = "cleaningTimeoutSeconds";
-const issueMessages: Record<CleaningIssue, string> = {
+const issueMessages: Record<CleaningIssue, TranslationKey> = {
   unsupported: "cleaningUnsupported",
   permission: "cleaningPermission",
   accessibility: "cleaningAccessibility",
@@ -27,7 +27,7 @@ export function CleaningPage() {
   const busy = signal(false);
   const remaining = signal(0);
   const issue = signal<CleaningIssue | null>(null);
-  const error = signal("");
+  const error = signal<TranslationKey | null>(null);
   const locked = () => remaining() > 0;
   const needsAccessibility = () => issue() === "accessibility";
   let disposed = false;
@@ -51,7 +51,7 @@ export function CleaningPage() {
       const seconds = await Mac.cleaningRemaining();
       if (!disposed && expected === revision) {
         updateStatus(seconds);
-        if (error() === "cleaningStatusFailed") error.set("");
+        if (error() === "cleaningStatusFailed") error.set(null);
       }
     } catch {
       if (!disposed && expected === revision) error.set("cleaningStatusFailed");
@@ -84,7 +84,7 @@ export function CleaningPage() {
     const previous = duration();
     duration.set(value);
     revision++;
-    error.set("");
+    error.set(null);
     busy.set(true);
     try {
       await Storage.setItem(durationKey, value);
@@ -102,7 +102,7 @@ export function CleaningPage() {
     if (!ready() || busy()) return;
     const stopping = locked();
     revision++;
-    error.set("");
+    error.set(null);
     issue.set(null);
     busy.set(true);
     try {
@@ -125,7 +125,7 @@ export function CleaningPage() {
 
   async function openPermissions() {
     if (busy()) return;
-    error.set("");
+    error.set(null);
     busy.set(true);
     try {
       await Mac.openCleaningPermissions(needsAccessibility());

@@ -7,9 +7,9 @@ import { controlMotion } from "./theme";
 
 export function CommandDetails(props: { command: string; empty?: string; onOpenChange?: (open: boolean) => void }) {
   const open = signal(false);
-  const status = signal("");
+  const status = signal<"copyFailed" | "commandsCopied" | null>(null);
   async function copy() {
-    status.set("");
+    status.set(null);
     try {
       status.set(await Clipboard.writeText(props.command) === "failed" ? "copyFailed" : "commandsCopied");
     } catch {
@@ -19,7 +19,7 @@ export function CommandDetails(props: { command: string; empty?: string; onOpenC
 
   function toggle() {
     open.set(!open());
-    status.set("");
+    status.set(null);
     props.onOpenChange?.(open());
   }
 
@@ -29,7 +29,7 @@ export function CommandDetails(props: { command: string; empty?: string; onOpenC
         <View selectable><Text class="text-xs font-mono text-foreground">{props.command}</Text></View>
         <View class="flex-row items-center gap-2">
           <Button label={t("copyCommands")} onPress={() => void copy()} />
-          <If when={status()}><Note message={t(status())} error={status() === "copyFailed"} /></If>
+          <If when={status()}>{value => <Note message={t(value())} error={value() === "copyFailed"} />}</If>
         </View>
       </If>
     </View>

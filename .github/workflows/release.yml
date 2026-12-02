@@ -45,12 +45,12 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
-      - name: Install NSH 0.7.2
+      - name: Install NSH 0.8.0
         run: |
           set -euo pipefail
           destination="$RUNNER_TEMP/nsh"
           archive="nsh-macos-$(uname -m).tar.gz"
-          url="https://github.com/longbridge/nsh/releases/download/v0.7.2"
+          url="https://github.com/longbridge/nsh/releases/download/v0.8.0"
           mkdir -p "$destination"
           cd "$destination"
           curl --fail --silent --show-error --location --remote-name "$url/$archive"
