@@ -247,6 +247,7 @@ test("folders and appearance are separate navigation pages", async () => {
         hardware: false,
         command: "/usr/bin/defaults write -g AppleAccentColor -int -2",
       }),
+      "Mac.scrollEdgePreferences": async () => null,
     },
   } });
   await app.waitFor("id:nav-folders");
@@ -255,7 +256,43 @@ test("folders and appearance are separate navigation pages", async () => {
   expect(app.shows("id:accent-system--2")).toBe(false);
   await app.press("id:nav-appearance");
   await app.waitFor("id:accent-system--2");
+  await app.waitFor("text:Requires macOS 27 or later.");
   expect(app.shows("text:Wallpapers")).toBe(false);
+});
+
+test("appearance saves global and app-specific scroll edge settings separately", async () => {
+  const writes: unknown[][] = [];
+  const app = await open("./App.tsx", { width: 800, height: 600, platform: "macos", modules: {
+    [native]: {
+      "Mac.legacyPreferences": { mode: "system", locale: "en" },
+      "Mac.checkUpdate": null,
+      "Mac.accentColor": { number: -2, hardware: false, command: "" },
+      "Mac.scrollEdgePreferences": { background: "default", effect: "default" },
+      "Mac.choosePath": "/System/Applications/Mail.app",
+      "Mac.scrollEdgeApp": { name: "Mail", bundleId: "com.apple.mail", effect: "default" },
+      "Mac.setScrollEdgePreference": async (...args: unknown[]) => {
+        writes.push(args);
+        return args[3];
+      },
+    },
+  } });
+  await app.press("id:nav-appearance");
+  await app.press("label:Scroll edge background");
+  await app.press("text:Softer");
+  await app.waitFor("text:Changes saved.");
+  await app.press("label:Choose app…");
+  await app.waitFor("text:com.apple.mail");
+  await app.press("label:Scroll edge effect for Mail");
+  await app.press("text:Off");
+  await app.waitFor("text:Changes saved.");
+  await app.press("label:Scroll edge effect for Mail");
+  await app.press("text:Follow global setting");
+  await app.waitFor("text:Changes saved.");
+  expect(writes).toEqual([
+    ["background", null, "default", "disabled"],
+    ["effect", "com.apple.mail", "default", "disabled"],
+    ["effect", "com.apple.mail", "disabled", "default"],
+  ]);
 });
 
 test("keyboard cleaning remembers the duration and supports permission retry and early unlock", async () => {

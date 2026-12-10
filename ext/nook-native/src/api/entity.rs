@@ -113,6 +113,48 @@ pub enum SpacingChoice {
     Tighter,
 }
 
+/// Scroll edge preferences exposed by macOS 27.
+#[derive(Debug, Clone, Copy, PropEnum)]
+pub enum ScrollEdgePreference {
+    /// The global scroll edge background rendering flag (`MPV8`).
+    Background,
+    /// The global or app-specific scroll edge effect flag (`NSScrollPocketEnabled`).
+    Effect,
+}
+
+/// A stored scroll edge preference, including the absence of an override.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ScrollEdgeValue {
+    /// No override is stored in this preference domain.
+    Default,
+    /// The flag is explicitly set to true.
+    Enabled,
+    /// The flag is explicitly set to false.
+    Disabled,
+    /// An existing override is not a Boolean.
+    Invalid,
+}
+
+/// Current user's global scroll edge overrides.
+#[derive(JsObject)]
+pub struct ScrollEdgePreferences {
+    /// Background rendering override.
+    pub background: ScrollEdgeValue,
+    /// Scroll edge effect override.
+    pub effect: ScrollEdgeValue,
+}
+
+/// An app selected for its own scroll edge effect override.
+#[derive(JsObject)]
+pub struct ScrollEdgeApp {
+    /// Bundle display name or filename.
+    pub name: String,
+    /// Bundle identifier for the app preference domain.
+    pub bundle_id: String,
+    /// Explicit app override, if any.
+    pub effect: ScrollEdgeValue,
+}
+
 /// Known macOS folder identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum FolderId {

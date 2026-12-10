@@ -181,7 +181,7 @@ pub(crate) fn remove_quarantine(path: &str) -> Result<AppDetails, String> {
     inspect(path)
 }
 
-fn validate_bundle_id(bundle_id: &str) -> Result<&str, String> {
+pub(super) fn validate_bundle_id(bundle_id: &str) -> Result<&str, String> {
     let valid = !bundle_id.is_empty()
         && bundle_id.len() <= 255
         && bundle_id.contains('.')
@@ -196,6 +196,24 @@ fn validate_bundle_id(bundle_id: &str) -> Result<&str, String> {
     } else {
         Err("Invalid bundle identifier".into())
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn app_preference_identity(path: &str) -> Result<(String, String), String> {
+    let bundle = app_bundle(path)?;
+    let plist = bundle_plist(&bundle)?;
+    let bundle_id = plist_string(&plist, "CFBundleIdentifier")
+        .ok_or_else(|| "Missing bundle identifier".to_owned())?;
+    validate_bundle_id(&bundle_id)?;
+    let name = plist_string(&plist, "CFBundleDisplayName")
+        .or_else(|| plist_string(&plist, "CFBundleName"))
+        .or_else(|| {
+            bundle
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| bundle_id.clone());
+    Ok((name, bundle_id))
 }
 
 pub(crate) fn reset_app_privacy(bundle_id: &str, service: TccService) -> Result<(), String> {

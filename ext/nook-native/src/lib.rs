@@ -26,8 +26,9 @@ use api::{
     entity::{
         AccentColorInfo, AppDataLocation, AppDetails, BootAction, BootOptions, ChangeOutcome,
         ChangePlan, CleaningStart, ExtractedIcon, FolderId, FolderInfo, IndicatorStatus,
-        LegacyPreferences, MenuBarSpacingStatus, ReleaseInfo, SensorSnapshot, SettingEdit,
-        SettingField, SettingGroup, SpacingChoice, SpacingHostValues, SystemInfo, TccService,
+        LegacyPreferences, MenuBarSpacingStatus, ReleaseInfo, ScrollEdgeApp, ScrollEdgePreference,
+        ScrollEdgePreferences, ScrollEdgeValue, SensorSnapshot, SettingEdit, SettingField,
+        SettingGroup, SpacingChoice, SpacingHostValues, SystemInfo, TccService,
     },
     menu_spacing, settings, system, tools, updater,
 };
@@ -49,6 +50,44 @@ pub struct Mac;
 
 #[module]
 impl Mac {
+    /// Reads both global scroll edge overrides. Returns null on systems older than macOS 27.
+    pub async fn scroll_edge_preferences() -> Result<Option<ScrollEdgePreferences>, String> {
+        #[cfg(target_os = "macos")]
+        return work(api::appearance::read).await;
+        #[cfg(not(target_os = "macos"))]
+        Ok(None)
+    }
+
+    /// Resolves the selected app bundle and reads its own scroll edge effect override.
+    pub async fn scroll_edge_app(path: String) -> Result<ScrollEdgeApp, String> {
+        #[cfg(target_os = "macos")]
+        return work(move || api::appearance::read_app(&path)).await;
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = path;
+            Err("Scroll edge preferences require macOS 27 or later".into())
+        }
+    }
+
+    /// Applies and verifies a global override or an app's effect override, checking the previously read value.
+    pub async fn set_scroll_edge_preference(
+        preference: ScrollEdgePreference,
+        bundle_id: Option<String>,
+        expected: ScrollEdgeValue,
+        value: ScrollEdgeValue,
+    ) -> Result<ScrollEdgeValue, String> {
+        #[cfg(target_os = "macos")]
+        return work(move || {
+            api::appearance::apply(preference, bundle_id.as_deref(), expected, value)
+        })
+        .await;
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (preference, bundle_id, expected, value);
+            Err("Scroll edge preferences require macOS 27 or later".into())
+        }
+    }
+
     /// Reads setting values and conflict tokens for a preference group.
     pub async fn read_settings(group: SettingGroup) -> Result<Vec<SettingField>, String> {
         work(move || settings::read(group)).await

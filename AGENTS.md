@@ -6,7 +6,7 @@
 
 - **定位**：macOS 14+ 桌面系统设置与工具箱（中文名「暗格」，英文名「Nook」，Bundle ID `com.cakeal.shellAssistant`）。
 - **架构模式**：NSH **TSX + Rust 混合模式（mixed）**。
-  - NSH 版本在 `nsh.json`（`"nsh": "=0.8.0"`）与 `ext/nook-native/Cargo.toml`（`nsh-core`、`nsh-platform-macos`）中严格锁定，**升级时必须同步更新**。
+  - NSH 版本在 `nsh.json`（`"nsh": "=0.9.0"`）与 `ext/nook-native/Cargo.toml`（`nsh-core`、`nsh-platform-macos`）中严格锁定，**升级时必须同步更新**。
   - Rust Edition：`2024`；UI 运行在 QuickJS + NSH 原生渲染引擎上，部分 macOS 专属能力通过 `#[native_components(macos)]` 接入 AppKit。
 
 ## 2. 目录结构与依赖方向

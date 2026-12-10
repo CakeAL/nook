@@ -13,14 +13,17 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       changes: ${{ steps.changelog_reader.outputs.changes }}
+      nsh_version: ${{ steps.get_version.outputs.nsh_version }}
     steps:
       - uses: actions/checkout@v4
-      - name: Read release version
+      - name: Read release and NSH versions
         id: get_version
         run: |
           version=$(jq -er '.version' nsh.json)
+          nsh_version=$(jq -er '.nsh | capture("^=(?<version>[0-9]+\\.[0-9]+\\.[0-9]+)$").version' nsh.json)
           test "$GITHUB_REF_NAME" = "v$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "nsh_version=$nsh_version" >> "$GITHUB_OUTPUT"
       - name: Read changelog
         id: changelog_reader
         uses: mindsers/changelog-reader-action@v2
@@ -45,21 +48,9 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
-      - name: Install NSH 0.8.0
-        run: |
-          set -euo pipefail
-          destination="$RUNNER_TEMP/nsh"
-          archive="nsh-macos-$(uname -m).tar.gz"
-          url="https://github.com/longbridge/nsh/releases/download/v0.8.0"
-          mkdir -p "$destination"
-          cd "$destination"
-          curl --fail --silent --show-error --location --remote-name "$url/$archive"
-          curl --fail --silent --show-error --location --remote-name "$url/$archive.sha256"
-          shasum --algorithm 256 --check "$archive.sha256"
-          tar -xzf "$archive"
-          cli=$(find "$destination" -type f -path '*/bin/nsh' -print -quit)
-          test -n "$cli"
-          dirname "$cli" >> "$GITHUB_PATH"
+      - uses: native-shell/setup-nsh@v1
+        with:
+          version: ${{ needs.changelog.outputs.nsh_version }}
       - name: Install create-dmg
         run: brew install create-dmg
       - name: Build and package

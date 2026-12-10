@@ -139,7 +139,10 @@ export function Segments(props: {
   </RadioGroup>;
 }
 
-export function Choice(props: { label: string; value: string | null; placeholder: string; items: SelectItem[]; disabled?: boolean; onChange: (value: string) => void }) {
+export function Choice(props: {
+  label: string; value: string | null; placeholder: string; items: SelectItem[]; size?: "default" | "wide";
+  disabled?: boolean; onChange: (value: string) => void;
+}) {
   return <Select accessibilityLabel={props.label} value={props.value} items={props.items} placeholder={props.placeholder} disabled={props.disabled}
     cover={false} align="end"
     popupClass={`min-w-44 p-1 bg-popover rounded-lg border border-border shadow-md ${popupMotion}`}
@@ -147,7 +150,7 @@ export function Choice(props: { label: string; value: string | null; placeholder
     popupEndingClass={popupEnterExit}
     itemClass="rounded px-2 py-1.5 text-sm text-foreground focus:bg-accent selected:bg-accent disabled:opacity-50"
     onChange={({ value }) => { if (value !== null) props.onChange(value); }}
-    trigger={<View class={`${button} ${secondary} ${focus} ${controlMotion} min-w-32 justify-between`}>
+    trigger={<View class={`${button} ${secondary} ${focus} ${controlMotion} ${props.size === "wide" ? "min-w-48" : "min-w-32"} justify-between`}>
       <Text class="text-sm text-foreground">{props.items.find(item => item.value === props.value)?.title ?? props.value ?? props.placeholder}</Text>
       <Icon name="chevron" />
     </View>} />;

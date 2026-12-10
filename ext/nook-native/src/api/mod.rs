@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+pub(crate) mod appearance;
 pub(crate) mod boot;
 pub(crate) mod entity;
 pub(crate) mod menu_spacing;
