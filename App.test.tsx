@@ -260,38 +260,84 @@ test("folders and appearance are separate navigation pages", async () => {
   expect(app.shows("text:Wallpapers")).toBe(false);
 });
 
-test("appearance saves global and app-specific scroll edge settings separately", async () => {
+test("appearance saves the picture choices for Preview, other apps and Global", async () => {
+  type Preferences = import("nook-native").ScrollEdgePreferences;
+  type Style = import("nook-native").ScrollEdgeStyle;
+  const inherited: Preferences = { background: "default", effect: "default" };
+  const softer: Preferences = { background: "disabled", effect: "enabled" };
+  const transparent: Preferences = { background: "enabled", effect: "disabled" };
+  const standard: Preferences = { background: "enabled", effect: "enabled" };
+  const legacy: Preferences = { background: "default", effect: "enabled" };
+  const styles = { softer, transparent, standard };
   const writes: unknown[][] = [];
+  const preferences = new Map<string | null, Preferences>([["com.apple.mail", legacy]]);
   const app = await open("./App.tsx", { width: 800, height: 600, platform: "macos", modules: {
     [native]: {
       "Mac.legacyPreferences": { mode: "system", locale: "en" },
       "Mac.checkUpdate": null,
       "Mac.accentColor": { number: -2, hardware: false, command: "" },
-      "Mac.scrollEdgePreferences": { background: "default", effect: "default" },
+      "Mac.scrollEdgePreferences": () => preferences.get(null) ?? inherited,
       "Mac.choosePath": "/System/Applications/Mail.app",
-      "Mac.scrollEdgeApp": { name: "Mail", bundleId: "com.apple.mail", effect: "default" },
-      "Mac.setScrollEdgePreference": async (...args: unknown[]) => {
-        writes.push(args);
-        return args[3];
+      "Mac.scrollEdgeApp": (path: string) => {
+        const preview = path === "/System/Applications/Preview.app";
+        const bundleId = preview ? "com.apple.Preview" : "com.apple.mail";
+        return { name: preview ? "Preview" : "Mail", bundleId, preferences: preferences.get(bundleId) ?? inherited };
+      },
+      "Mac.setScrollEdgeStyle": (bundleId: string | null, expected: Preferences, style: Style | null) => {
+        writes.push([bundleId, expected, style]);
+        const confirmed = style ? styles[style] : inherited;
+        preferences.set(bundleId, confirmed);
+        return confirmed;
       },
     },
   } });
   await app.press("id:nav-appearance");
-  await app.press("label:Scroll edge background");
-  await app.press("text:Softer");
+  await app.waitFor("text:Preview");
+  await app.waitFor("text:Following global setting · Standard");
+  await app.press("id:scroll-edge-transparent");
   await app.waitFor("text:Changes saved.");
-  await app.press("label:Choose app…");
-  await app.waitFor("text:com.apple.mail");
-  await app.press("label:Scroll edge effect for Mail");
-  await app.press("text:Off");
+  expect(app.accessibility("id:scroll-edge-transparent")?.checked).toBe("true");
+  await app.press("id:scroll-edge-commands");
+  await app.press("label:Copy commands");
+  expect(app.clipboard()).toBe(
+    "/usr/bin/defaults write com.apple.Preview MPV8 -bool true\n" +
+    "/usr/bin/defaults write com.apple.Preview NSScrollPocketEnabled -bool false",
+  );
+  await app.press("id:scroll-edge-commands");
+
+  await app.press("label:Apply to");
+  await app.press("text:Global");
+  await app.press("id:scroll-edge-softer");
   await app.waitFor("text:Changes saved.");
-  await app.press("label:Scroll edge effect for Mail");
-  await app.press("text:Follow global setting");
+
+  await app.press("label:Apply to");
+  await app.press("text:Choose another app…");
+  await app.waitFor("text:Mail");
+  expect(app.accessibility("id:scroll-edge-softer")?.checked).toBe("true");
+  await app.press("id:scroll-edge-standard");
   await app.waitFor("text:Changes saved.");
+  await app.press("label:Follow global setting");
+  await app.waitFor("text:Following global setting · Softer");
+
+  await app.press("label:Apply to");
+  await app.press("text:Preview");
+  expect(app.accessibility("id:scroll-edge-transparent")?.checked).toBe("true");
+  await app.press("label:Apply to");
+  await app.press("text:Global");
+  await app.press("label:Restore system default");
+  await app.waitFor("text:Changes saved.");
+  expect(app.accessibility("id:scroll-edge-standard")?.checked).toBe("true");
+  await app.press("id:scroll-edge-commands");
+  await app.press("label:Copy commands");
+  expect(app.clipboard()).toBe(
+    "/usr/bin/defaults delete -g MPV8\n/usr/bin/defaults delete -g NSScrollPocketEnabled",
+  );
   expect(writes).toEqual([
-    ["background", null, "default", "disabled"],
-    ["effect", "com.apple.mail", "default", "disabled"],
-    ["effect", "com.apple.mail", "disabled", "default"],
+    ["com.apple.Preview", inherited, "transparent"],
+    [null, inherited, "softer"],
+    ["com.apple.mail", legacy, "standard"],
+    ["com.apple.mail", standard, null],
+    [null, softer, null],
   ]);
 });
 

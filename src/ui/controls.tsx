@@ -1,4 +1,4 @@
-import { Image, Text, View, cleanup, nativeComponent, platform, reduceMotion, signal, token, type JSX, type NativeComponentRef } from "nsh";
+import { Image, Text, View, cleanup, nativeComponent, platform, reduceMotion, signal, token, type ImageAsset, type JSX, type NativeComponentRef } from "nsh";
 import { Button as BaseButton, Collapsible, Dialog, Input, Progress, Radio, RadioGroup, Select, Switch, type SelectItem } from "nsh/base";
 import { t } from "nsh/i18n";
 import screenshot from "../../assets/icons/screenshot.svg";
@@ -154,6 +154,31 @@ export function Choice(props: {
       <Text class="text-sm text-foreground">{props.items.find(item => item.value === props.value)?.title ?? props.value ?? props.placeholder}</Text>
       <Icon name="chevron" />
     </View>} />;
+}
+
+export function ImageChoices<Value extends string>(props: {
+  label: string;
+  items: readonly { value: Value; title: string; image: ImageAsset }[];
+  value: Value | null;
+  disabled?: boolean;
+  testID: string;
+  onChange: (value: Value) => void;
+}) {
+  return <RadioGroup class="gap-2" axis="vertical" accessibilityLabel={props.label}>
+    <Each of={props.items} key={item => item.value}>{item => {
+      const checked = () => props.value === item().value;
+      return <Radio class={`gap-1.5 rounded-lg border-2 border-border p-1.5 hover:bg-muted checked:border-primary checked:bg-accent disabled:opacity-60 ${focus} ${pressMotion}`}
+        checked={checked()} disabled={props.disabled} accessibilityLabel={item().title}
+        testID={`${props.testID}-${item().value}`} onChange={() => props.onChange(item().value)}>
+        <Image class="w-full rounded-md" src={item().image} fadeDuration={0}
+          style={{ aspectRatio: item().image.size.width / item().image.size.height, objectFit: "contain" }} />
+        <View class="min-h-5 flex-row items-center justify-between gap-2 px-1">
+          <Text class="text-sm font-medium text-foreground">{item().title}</Text>
+          <If when={checked()}><Icon name="check" tone="active" /></If>
+        </View>
+      </Radio>;
+    }}</Each>
+  </RadioGroup>;
 }
 
 export interface SwatchItem {

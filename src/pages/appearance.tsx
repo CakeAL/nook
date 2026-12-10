@@ -1,12 +1,14 @@
-import { announce, cleanup, signal, Text, View } from "nsh";
+import { announce, cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import {
-  Mac, type AccentColorInfo, type ScrollEdgeApp, type ScrollEdgePreference,
-  type ScrollEdgePreferences, type ScrollEdgeValue,
+  Mac, type AccentColorInfo, type ScrollEdgeApp, type ScrollEdgePreferences, type ScrollEdgeStyle,
 } from "nook-native";
+import transparent from "../../assets/scroll-edge/transparent.jpg";
+import softer from "../../assets/scroll-edge/softer.jpg";
+import standard from "../../assets/scroll-edge/standard.jpg";
 import { errorMessage } from "../lib/format";
 import { CommandDetails } from "../ui/command-details";
-import { Button, Choice, SwatchGroup } from "../ui/controls";
+import { Button, Choice, ImageChoices, SwatchGroup } from "../ui/controls";
 import { Group, Note, PageScroll, Row } from "../ui/layout";
 import { layoutMotion } from "../ui/theme";
 
@@ -101,42 +103,85 @@ function AccentPalette() {
   </>;
 }
 
-const scrollEdgeValues = ["default", "enabled", "disabled"] as const;
+const previewPath = "/System/Applications/Preview.app";
+const scrollEdgeOptions = [
+  { value: "transparent", title: "scrollEdgeTransparent", image: transparent },
+  { value: "softer", title: "scrollEdgeSofter", image: softer },
+  { value: "standard", title: "scrollEdgeStandard", image: standard },
+] as const;
 
-function ScrollEdgeChoice(props: {
-  label: string;
-  preference: ScrollEdgePreference;
-  value: ScrollEdgeValue;
-  app?: boolean;
-  disabled: boolean;
-  onChange: (value: ScrollEdgeValue) => void;
-}) {
-  const items = () => [
-    { value: "default", title: t(props.app ? "scrollEdgeFollowGlobal" : "default") },
-    { value: "enabled", title: t(props.preference === "background" ? "scrollEdgeStandard" : "on") },
-    { value: "disabled", title: t(props.preference === "background" ? "scrollEdgeSofter" : "off") },
-  ];
-  return <Choice label={props.label} items={items()} size="wide"
-    value={props.value === "invalid" ? null : props.value} placeholder={t("invalid")} disabled={props.disabled}
-    onChange={value => {
-      const next = scrollEdgeValues.find(item => item === value);
-      if (next !== undefined && next !== props.value) props.onChange(next);
-    }} />;
+type AppTarget = { path: string; app: ScrollEdgeApp };
+type ScrollEdgeSettingsState = { global: ScrollEdgePreferences; target: AppTarget | null };
+
+function hasOverride(value: ScrollEdgePreferences) {
+  return value.background !== "default" || value.effect !== "default";
+}
+
+function effectiveStyle(global: ScrollEdgePreferences, app?: ScrollEdgePreferences): ScrollEdgeStyle | null {
+  const background = app && app.background !== "default" ? app.background : global.background;
+  const effect = app && app.effect !== "default" ? app.effect : global.effect;
+  if (effect === "disabled") return "transparent";
+  if (background === "invalid" || effect === "invalid") return null;
+  return background === "disabled" ? "softer" : "standard";
 }
 
 function ScrollEdgeSettings() {
-  const preferences = signal<ScrollEdgePreferences | null | undefined>(undefined);
-  const selected = signal<{ path: string; app: ScrollEdgeApp } | null>(null);
+  const settings = signal<ScrollEdgeSettingsState | null | undefined>(undefined);
+  const otherApp = signal<{ path: string; name: string } | null>(null);
+  const pending = signal<ScrollEdgeStyle | null | undefined>(undefined);
   const busy = signal(false);
   const error = signal("");
   const saved = signal(false);
   let active = true;
   cleanup(() => { active = false; });
 
+  const scope = () => {
+    const target = settings()?.target;
+    return !target ? "global" : target.path === previewPath ? "preview" : "other";
+  };
+  const scopes = () => {
+    const items = [
+      { value: "preview", title: t("scrollEdgePreview") },
+      { value: "global", title: t("scrollEdgeGlobal") },
+    ];
+    const other = otherApp();
+    if (other) items.push({ value: "other", title: other.name });
+    items.push({ value: "browse", title: t("scrollEdgeChooseApp") });
+    return items;
+  };
+  const options = () => scrollEdgeOptions.map(item => ({ ...item, title: t(item.title) }));
+  const appPreferences = () => settings()?.target?.app.preferences;
+  const commands = computed(() => {
+    const current = settings();
+    if (!current) return "";
+    const app = current.target?.app;
+    return Mac.scrollEdgeCommands(app?.bundleId ?? null, app?.preferences ?? current.global);
+  });
+  const hasAppOverride = () => {
+    const prefs = appPreferences();
+    return !!prefs && hasOverride(prefs);
+  };
+  const selectedStyle = () => {
+    const current = settings();
+    if (!current) return null;
+    const draft = pending();
+    if (draft === null) return current.target ? null : "standard";
+    if (draft !== undefined) return draft;
+    if (current.target && !hasAppOverride()) return null;
+    return effectiveStyle(current.global, appPreferences());
+  };
+  const inheritedStyle = () => {
+    const current = settings();
+    if (!current?.target || hasAppOverride()) return "";
+    const style = effectiveStyle(current.global);
+    const title = style ? options().find(item => item.value === style)?.title : undefined;
+    return title ? t("scrollEdgeInheritedStyle", { style: title }) : t("scrollEdgeFollowingGlobal");
+  };
+
   async function run(action: () => Promise<void>) {
     if (busy()) return;
-    layoutMotion();
     busy.set(true);
+    layoutMotion();
     error.set("");
     saved.set(false);
     try {
@@ -148,82 +193,93 @@ function ScrollEdgeSettings() {
       error.set(message);
       announce(message);
     } finally {
-      if (active) busy.set(false);
+      if (active) {
+        pending.set(undefined);
+        busy.set(false);
+      }
     }
   }
 
   function read() {
     return run(async () => {
-      const result = await Mac.scrollEdgePreferences();
-      const path = selected()?.path;
+      const current = settings();
+      const path = current ? current.target?.path : previewPath;
+      const global = await Mac.scrollEdgePreferences();
+      if (!active) return;
+      const target = global && path ? { path, app: await Mac.scrollEdgeApp(path) } : null;
       if (!active) return;
       layoutMotion();
-      preferences.set(result);
-      if (result && path) {
-        const app = await Mac.scrollEdgeApp(path);
-        if (active) selected.set({ path, app });
+      settings.set(global ? { global, target } : null);
+    });
+  }
+  effect(() => untracked(() => { void read(); }));
+
+  function chooseScope(value: string) {
+    const current = settings();
+    if (!current || value === scope()) return;
+    return run(async () => {
+      const path = value === "browse" ? await Mac.choosePath(false)
+        : value === "other" ? otherApp()?.path : value === "preview" ? previewPath : null;
+      if (!active || (value !== "global" && !path)) return;
+      const global = await Mac.scrollEdgePreferences();
+      if (!active || !global) return;
+      const target = path ? { path, app: await Mac.scrollEdgeApp(path) } : null;
+      if (!active) return;
+      layoutMotion();
+      if (value === "browse" && target && target.path !== previewPath) {
+        otherApp.set({ path: target.path, name: target.app.name });
       }
-    });
-  }
-  void read();
-
-  function chooseApp() {
-    return run(async () => {
-      const path = await Mac.choosePath(false);
-      if (!active || !path) return;
-      const app = await Mac.scrollEdgeApp(path);
-      if (!active) return;
-      layoutMotion();
-      selected.set({ path, app });
-      announce(app.name);
+      settings.set({ global, target });
     });
   }
 
-  function apply(preference: ScrollEdgePreference, value: ScrollEdgeValue, appSpecific = false) {
-    const global = preferences();
-    const app = appSpecific ? selected() : null;
-    if (!global || (appSpecific && !app)) return;
+  function apply(style: ScrollEdgeStyle | null) {
+    const current = settings();
+    if (!current) return;
     return run(async () => {
-      const confirmed = await Mac.setScrollEdgePreference(
-        preference, app?.app.bundleId ?? null, app?.app.effect ?? global[preference], value,
-      );
+      const target = current.target;
+      pending.set(style);
+      const confirmed = await Mac.setScrollEdgeStyle(target?.app.bundleId ?? null, target?.app.preferences ?? current.global, style);
       if (!active) return;
       layoutMotion();
-      if (app) selected.set({ ...app, app: { ...app.app, effect: confirmed } });
-      else preferences.set({ ...global, [preference]: confirmed });
+      settings.set(target
+        ? { ...current, target: { ...target, app: { ...target.app, preferences: confirmed } } }
+        : { ...current, global: confirmed });
       saved.set(true);
       announce(t("applied"));
     });
   }
 
-  return <Group title={t("scrollEdgeTitle")} detail={preferences() ? t("scrollEdgeNote") : undefined}>
-    <If when={preferences()}>{current => <>
-      <Row label={t("scrollEdgeBackground")} detail={t("scrollEdgeBackgroundNote")}>
-        <ScrollEdgeChoice label={t("scrollEdgeBackground")} preference="background" value={current().background}
-          disabled={busy()} onChange={value => void apply("background", value)} />
+  return <Group title={t("scrollEdgeTitle")} detail={settings() ? t("scrollEdgeNote") : undefined}>
+    <If when={settings()}>{current => <>
+      <Row label={t("scrollEdgeTarget")}>
+        <Choice label={t("scrollEdgeTarget")} value={scope()} items={scopes()}
+          placeholder={t("scrollEdgeChooseApp")} disabled={busy()} onChange={value => void chooseScope(value)} />
       </Row>
-      <Row label={t("scrollEdgeEffect")} detail={t("scrollEdgeEffectNote")}>
-        <ScrollEdgeChoice label={t("scrollEdgeEffect")} preference="effect" value={current().effect}
-          disabled={busy()} onChange={value => void apply("effect", value)} />
-      </Row>
-      <Row label={t("scrollEdgePerApp")} detail={t("scrollEdgePerAppNote")} last={!selected()}>
-        <Button label={t("scrollEdgeChooseApp")} onPress={() => void chooseApp()} disabled={busy()} />
-      </Row>
-      <If when={selected()}>{selection =>
-        <Row label={selection().app.name} detail={selection().app.bundleId} last>
-          <ScrollEdgeChoice label={t("scrollEdgeAppEffect", { name: selection().app.name })}
-            preference="effect" value={selection().app.effect} app disabled={busy()}
-            onChange={value => void apply("effect", value, true)} />
-        </Row>
-      }</If>
+      <View class="gap-2 px-3 py-3">
+        <ImageChoices label={t("scrollEdgeTitle")} items={options()} value={selectedStyle()}
+          disabled={busy() && pending() === undefined} testID="scroll-edge" onChange={style => void apply(style)} />
+        <If when={saved() || inheritedStyle() || hasOverride(current().target?.app.preferences ?? current().global)}>
+          <View class="min-h-8 flex-row items-center justify-between gap-2">
+            <View class="flex-1 min-w-0"><Note message={inheritedStyle() || (saved() ? t("applied") : "")} /></View>
+            <If when={hasOverride(current().target?.app.preferences ?? current().global)}>
+              <Button label={t(current().target ? "scrollEdgeFollowGlobal" : "scrollEdgeReset")} variant="plain"
+                disabled={busy()} onPress={() => void apply(null)} />
+            </If>
+          </View>
+        </If>
+      </View>
+      <View class="border-t border-border px-3 py-2">
+        <CommandDetails command={commands()} empty={t("invalid")} testID="scroll-edge-commands" />
+      </View>
     </>}</If>
-    <If when={preferences() === null || (preferences() === undefined && busy())}>
-      <View class="px-3 py-2"><Note message={t(preferences() === null ? "scrollEdgeUnavailable" : "readLoading")} /></View>
+    <If when={settings() === null || (settings() === undefined && busy())}>
+      <View class="px-3 py-2"><Note message={t(settings() === null ? "scrollEdgeUnavailable" : "readLoading")} /></View>
     </If>
-    <If when={error() || saved()}>
-      <View class={`flex-row items-center justify-between gap-2 px-3 py-2 ${preferences() ? "border-t border-border" : ""}`}>
-        <View class="flex-1 min-w-0"><Note message={error() || t("applied")} error={!!error()} /></View>
-        <If when={error()}><Button label={t("retry")} onPress={() => void read()} disabled={busy()} /></If>
+    <If when={error()}>
+      <View class={`flex-row items-center justify-between gap-2 px-3 py-2 ${settings() ? "border-t border-border" : ""}`}>
+        <View class="flex-1 min-w-0"><Note message={error()} error /></View>
+        <Button label={t("retry")} onPress={() => void read()} disabled={busy()} />
       </View>
     </If>
   </Group>;

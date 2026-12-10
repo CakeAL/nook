@@ -26,9 +26,9 @@ use api::{
     entity::{
         AccentColorInfo, AppDataLocation, AppDetails, BootAction, BootOptions, ChangeOutcome,
         ChangePlan, CleaningStart, ExtractedIcon, FolderId, FolderInfo, IndicatorStatus,
-        LegacyPreferences, MenuBarSpacingStatus, ReleaseInfo, ScrollEdgeApp, ScrollEdgePreference,
-        ScrollEdgePreferences, ScrollEdgeValue, SensorSnapshot, SettingEdit, SettingField,
-        SettingGroup, SpacingChoice, SpacingHostValues, SystemInfo, TccService,
+        LegacyPreferences, MenuBarSpacingStatus, ReleaseInfo, ScrollEdgeApp, ScrollEdgePreferences,
+        ScrollEdgeStyle, SensorSnapshot, SettingEdit, SettingField, SettingGroup, SpacingChoice,
+        SpacingHostValues, SystemInfo, TccService,
     },
     menu_spacing, settings, system, tools, updater,
 };
@@ -58,7 +58,7 @@ impl Mac {
         Ok(None)
     }
 
-    /// Resolves the selected app bundle and reads its own scroll edge effect override.
+    /// Resolves the selected app bundle and reads its own scroll edge overrides.
     pub async fn scroll_edge_app(path: String) -> Result<ScrollEdgeApp, String> {
         #[cfg(target_os = "macos")]
         return work(move || api::appearance::read_app(&path)).await;
@@ -69,21 +69,31 @@ impl Mac {
         }
     }
 
-    /// Applies and verifies a global override or an app's effect override, checking the previously read value.
-    pub async fn set_scroll_edge_preference(
-        preference: ScrollEdgePreference,
+    /// Formats the equivalent terminal commands for the stored global or app preferences.
+    pub fn scroll_edge_commands(
         bundle_id: Option<String>,
-        expected: ScrollEdgeValue,
-        value: ScrollEdgeValue,
-    ) -> Result<ScrollEdgeValue, String> {
+        preferences: ScrollEdgePreferences,
+    ) -> Result<String, String> {
         #[cfg(target_os = "macos")]
-        return work(move || {
-            api::appearance::apply(preference, bundle_id.as_deref(), expected, value)
-        })
-        .await;
+        return api::appearance::commands(bundle_id.as_deref(), preferences);
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (preference, bundle_id, expected, value);
+            let _ = (bundle_id, preferences);
+            Ok(String::new())
+        }
+    }
+
+    /// Applies and verifies a scroll edge style globally or for an app. Pass null for the style to clear the overrides.
+    pub async fn set_scroll_edge_style(
+        bundle_id: Option<String>,
+        expected: ScrollEdgePreferences,
+        style: Option<ScrollEdgeStyle>,
+    ) -> Result<ScrollEdgePreferences, String> {
+        #[cfg(target_os = "macos")]
+        return work(move || api::appearance::apply(bundle_id.as_deref(), expected, style)).await;
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (bundle_id, expected, style);
             Err("Scroll edge preferences require macOS 27 or later".into())
         }
     }

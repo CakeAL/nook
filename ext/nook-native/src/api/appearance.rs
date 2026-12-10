@@ -1,18 +1,22 @@
 use std::sync::Mutex;
 
 use objc2_core_foundation::{
-    CFBoolean, CFPreferencesCopyValue, CFPreferencesSetValue, CFPreferencesSynchronize,
-    CFPropertyList, CFString, kCFPreferencesAnyApplication, kCFPreferencesAnyHost,
+    CFArray, CFBoolean, CFDictionary, CFPreferencesCopyValue, CFPreferencesSetMultiple,
+    CFPreferencesSynchronize, CFString, kCFPreferencesAnyApplication, kCFPreferencesAnyHost,
     kCFPreferencesCurrentUser,
 };
 
 use super::{
-    entity::{ScrollEdgeApp, ScrollEdgePreference, ScrollEdgePreferences, ScrollEdgeValue},
+    entity::{ScrollEdgeApp, ScrollEdgePreferences, ScrollEdgeStyle, ScrollEdgeValue},
     tools::{app_preference_identity, macos_major, validate_bundle_id},
 };
 
 const BACKGROUND: &str = "MPV8";
 const EFFECT: &str = "NSScrollPocketEnabled";
+const INHERITED: ScrollEdgePreferences = ScrollEdgePreferences {
+    background: ScrollEdgeValue::Default,
+    effect: ScrollEdgeValue::Default,
+};
 static WRITES: Mutex<()> = Mutex::new(());
 
 fn global_domain() -> &'static CFString {
@@ -25,18 +29,23 @@ fn user_and_host() -> (&'static CFString, &'static CFString) {
     unsafe { (kCFPreferencesCurrentUser, kCFPreferencesAnyHost) }
 }
 
-fn read_value(domain: &CFString, key: &CFString) -> Result<ScrollEdgeValue, String> {
+fn read_domain(domain: &CFString) -> Result<ScrollEdgePreferences, String> {
     let (user, host) = user_and_host();
     if !CFPreferencesSynchronize(domain, user, host) {
         return Err("Could not read the scroll edge preferences".into());
     }
-    Ok(match CFPreferencesCopyValue(key, domain, user, host) {
+    let read_key = |key| match CFPreferencesCopyValue(&CFString::from_str(key), domain, user, host)
+    {
         None => ScrollEdgeValue::Default,
         Some(raw) => match raw.downcast_ref::<CFBoolean>().map(CFBoolean::value) {
             Some(true) => ScrollEdgeValue::Enabled,
             Some(false) => ScrollEdgeValue::Disabled,
             None => ScrollEdgeValue::Invalid,
         },
+    };
+    Ok(ScrollEdgePreferences {
+        background: read_key(BACKGROUND),
+        effect: read_key(EFFECT),
     })
 }
 
@@ -44,22 +53,45 @@ pub(crate) fn read() -> Result<Option<ScrollEdgePreferences>, String> {
     if macos_major()? < 27 {
         return Ok(None);
     }
-    let domain = global_domain();
-    Ok(Some(ScrollEdgePreferences {
-        background: read_value(domain, &CFString::from_str(BACKGROUND))?,
-        effect: read_value(domain, &CFString::from_str(EFFECT))?,
-    }))
+    read_domain(global_domain()).map(Some)
 }
 
 pub(crate) fn read_app(path: &str) -> Result<ScrollEdgeApp, String> {
     require_supported()?;
     let (name, bundle_id) = app_preference_identity(path)?;
-    let effect = read_value(&CFString::from_str(&bundle_id), &CFString::from_str(EFFECT))?;
+    let preferences = read_domain(&CFString::from_str(&bundle_id))?;
     Ok(ScrollEdgeApp {
         name,
         bundle_id,
-        effect,
+        preferences,
     })
+}
+
+pub(crate) fn commands(
+    bundle_id: Option<&str>,
+    preferences: ScrollEdgePreferences,
+) -> Result<String, String> {
+    let domain = bundle_id
+        .map(validate_bundle_id)
+        .transpose()?
+        .unwrap_or("-g");
+    use ScrollEdgeValue::{Default, Disabled, Enabled, Invalid};
+
+    Ok([
+        (BACKGROUND, preferences.background),
+        (EFFECT, preferences.effect),
+    ]
+    .into_iter()
+    .filter_map(|(key, value)| match value {
+        Default => Some(format!("/usr/bin/defaults delete {domain} {key}")),
+        Enabled | Disabled => Some(format!(
+            "/usr/bin/defaults write {domain} {key} -bool {}",
+            value == Enabled
+        )),
+        Invalid => None,
+    })
+    .collect::<Vec<_>>()
+    .join("\n"))
 }
 
 fn require_supported() -> Result<(), String> {
@@ -70,54 +102,74 @@ fn require_supported() -> Result<(), String> {
 }
 
 pub(crate) fn apply(
-    preference: ScrollEdgePreference,
     bundle_id: Option<&str>,
-    expected: ScrollEdgeValue,
-    value: ScrollEdgeValue,
-) -> Result<ScrollEdgeValue, String> {
+    expected: ScrollEdgePreferences,
+    style: Option<ScrollEdgeStyle>,
+) -> Result<ScrollEdgePreferences, String> {
     require_supported()?;
-    let key = match (preference, bundle_id) {
-        (ScrollEdgePreference::Background, None) => BACKGROUND,
-        (ScrollEdgePreference::Effect, _) => EFFECT,
-        (ScrollEdgePreference::Background, Some(_)) => {
-            return Err("The scroll edge background preference requires the global domain".into());
-        }
+    let app_domain = bundle_id
+        .map(validate_bundle_id)
+        .transpose()?
+        .map(CFString::from_str);
+    let domain = match &app_domain {
+        Some(app) => app,
+        None => global_domain(),
     };
-    let key = CFString::from_str(key);
-    if let Some(bundle_id) = bundle_id {
-        let domain = CFString::from_str(validate_bundle_id(bundle_id)?);
-        apply_value(&domain, &key, expected, value)
-    } else {
-        apply_value(global_domain(), &key, expected, value)
-    }
+    apply_style(domain, expected, style)
 }
 
-fn apply_value(
+fn apply_style(
     domain: &CFString,
-    key: &CFString,
-    expected: ScrollEdgeValue,
-    value: ScrollEdgeValue,
-) -> Result<ScrollEdgeValue, String> {
-    let raw: Option<&CFPropertyList> = match value {
-        ScrollEdgeValue::Default => None,
-        ScrollEdgeValue::Enabled => Some(CFBoolean::new(true)),
-        ScrollEdgeValue::Disabled => Some(CFBoolean::new(false)),
-        ScrollEdgeValue::Invalid => return Err("Choose a valid scroll edge preference".into()),
+    expected: ScrollEdgePreferences,
+    style: Option<ScrollEdgeStyle>,
+) -> Result<ScrollEdgePreferences, String> {
+    use ScrollEdgeValue::{Disabled, Enabled};
+
+    let value = match style {
+        Some(ScrollEdgeStyle::Transparent) => ScrollEdgePreferences {
+            background: Enabled,
+            effect: Disabled,
+        },
+        Some(ScrollEdgeStyle::Softer) => ScrollEdgePreferences {
+            background: Disabled,
+            effect: Enabled,
+        },
+        Some(ScrollEdgeStyle::Standard) => ScrollEdgePreferences {
+            background: Enabled,
+            effect: Enabled,
+        },
+        None => INHERITED,
     };
     let _guard = WRITES.lock().map_err(|err| err.to_string())?;
-    let current = read_value(domain, key)?;
+    let current = read_domain(domain)?;
     if current == value {
         return Ok(current);
     }
     if current != expected {
-        return Err("The scroll edge preference changed outside Nook".into());
+        return Err("The scroll edge preferences changed outside Nook".into());
     }
+
     let (user, host) = user_and_host();
-    // SAFETY: raw is a Core Foundation Boolean or None to delete this key.
-    unsafe { CFPreferencesSetValue(key, raw, domain, user, host) };
-    let confirmed = read_value(domain, key)?;
+    let background = CFString::from_str(BACKGROUND);
+    let effect = CFString::from_str(EFFECT);
+    let keys = [&*background, &*effect];
+    if style.is_some() {
+        let values = [
+            CFBoolean::new(value.background == Enabled),
+            CFBoolean::new(value.effect == Enabled),
+        ];
+        let changes = CFDictionary::from_slices(&keys, &values);
+        // SAFETY: The dictionary contains CFString keys and CFBoolean values.
+        unsafe { CFPreferencesSetMultiple(Some(changes.as_opaque()), None, domain, user, host) };
+    } else {
+        let removals = CFArray::from_objects(&keys);
+        // SAFETY: The array contains the two CFString keys to remove.
+        unsafe { CFPreferencesSetMultiple(None, Some(removals.as_opaque()), domain, user, host) };
+    }
+
+    let confirmed = read_domain(domain)?;
     if confirmed != value {
-        return Err("Could not confirm the saved scroll edge preference".into());
+        return Err("Could not confirm the saved scroll edge preferences".into());
     }
     Ok(confirmed)
 }
@@ -125,38 +177,34 @@ fn apply_value(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ScrollEdgeValue::{Default, Disabled, Enabled};
+    use ScrollEdgeStyle::{Softer, Standard, Transparent};
+    use ScrollEdgeValue::{Disabled, Enabled};
 
     #[test]
-    fn writes_and_removes_only_the_selected_key() -> Result<(), String> {
+    fn writes_and_clears_styles_in_an_isolated_app_domain() -> Result<(), String> {
         let temporary = tempfile::tempdir().map_err(|err| err.to_string())?;
         let suffix = temporary.path().file_name().unwrap().to_string_lossy();
         let domain = CFString::from_str(&format!("com.cakeal.nook.scroll-edge{suffix}"));
-        let background = CFString::from_str(BACKGROUND);
-        let effect = CFString::from_str(EFFECT);
-        assert_eq!(read_value(&domain, &effect)?, Default);
+        assert_eq!(read_domain(&domain)?, INHERITED);
         let result = (|| {
-            let soft = apply_value(&domain, &background, Default, Disabled)?;
-            let enabled = apply_value(&domain, &effect, Default, Enabled)?;
-            let conflict = apply_value(&domain, &effect, Default, Disabled).is_err();
-            let disabled = apply_value(&domain, &effect, Enabled, Disabled)?;
-            let cleared = apply_value(&domain, &effect, Disabled, Default)?;
-            Ok::<_, String>((
-                soft,
-                enabled,
-                conflict,
-                disabled,
-                cleared,
-                read_value(&domain, &background)?,
-            ))
+            let soft = apply_style(&domain, INHERITED, Some(Softer))?;
+            let conflict = apply_style(&domain, INHERITED, Some(Standard)).is_err();
+            let standard = apply_style(&domain, soft, Some(Standard))?;
+            let transparent = apply_style(&domain, standard, Some(Transparent))?;
+            Ok::<_, String>((soft, conflict, standard, transparent))
         })();
-        for key in [&background, &effect] {
-            let current = read_value(&domain, key)?;
-            apply_value(&domain, key, current, Default)?;
-        }
+
         assert_eq!(
-            result?,
-            (Disabled, Enabled, true, Disabled, Default, Disabled)
+            apply_style(&domain, read_domain(&domain)?, None)?,
+            INHERITED
+        );
+        let (soft, conflict, standard, transparent) = result?;
+        assert_eq!((soft.background, soft.effect), (Disabled, Enabled));
+        assert!(conflict);
+        assert_eq!((standard.background, standard.effect), (Enabled, Enabled));
+        assert_eq!(
+            (transparent.background, transparent.effect),
+            (Enabled, Disabled)
         );
         Ok(())
     }

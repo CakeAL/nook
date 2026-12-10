@@ -1,19 +1,29 @@
-import { Clipboard, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, effect, signal, Text, View } from "nsh";
 import { Button as BaseButton, Collapsible } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Button, Icon } from "./controls";
 import { Note } from "./layout";
 import { controlMotion } from "./theme";
 
-export function CommandDetails(props: { command: string; empty?: string; onOpenChange?: (open: boolean) => void }) {
+export function CommandDetails(props: { command: string; empty?: string; testID?: string; onOpenChange?: (open: boolean) => void }) {
   const open = signal(false);
   const status = signal<"copyFailed" | "commandsCopied" | null>(null);
+  let copyRevision = 0;
+  effect(() => {
+    props.command;
+    copyRevision++;
+    status.set(null);
+  });
+  cleanup(() => { copyRevision++; });
+
   async function copy() {
+    const revision = ++copyRevision;
     status.set(null);
     try {
-      status.set(await Clipboard.writeText(props.command) === "failed" ? "copyFailed" : "commandsCopied");
+      const result = await Clipboard.writeText(props.command);
+      if (revision === copyRevision) status.set(result === "failed" ? "copyFailed" : "commandsCopied");
     } catch {
-      status.set("copyFailed");
+      if (revision === copyRevision) status.set("copyFailed");
     }
   }
 
@@ -35,7 +45,7 @@ export function CommandDetails(props: { command: string; empty?: string; onOpenC
     </View>
   }>
     <View class="items-start">
-      <BaseButton testID="show-commands"
+      <BaseButton testID={props.testID ?? "show-commands"}
         class={`min-h-8 py-1 flex-row items-center gap-1 rounded-md px-2 hover:bg-muted active:opacity-80 focus-visible:ring-2 focus-visible:ring-ring ${controlMotion}`}
         accessibilityLabel={t("showCommands")} onPress={toggle}>
         <View class={`motion-safe:transition-transform motion-safe:duration-120 ${open() ? "rotate-180" : ""}`}>
