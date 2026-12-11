@@ -11,9 +11,9 @@ use walkdir::WalkDir;
 use super::{
     entity::{
         AccentColorInfo, AppDataLocation, AppDetails, ExtractedIcon, FolderId, FolderInfo,
-        IndicatorState, IndicatorStatus, SignatureKind, TccService,
+        SignatureKind, TccService,
     },
-    util::{checked, run_privileged},
+    util::checked,
 };
 
 fn app_bundle(path: &str) -> Result<PathBuf, String> {
@@ -606,78 +606,6 @@ pub(crate) fn macos_major() -> Result<u32, String> {
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn macos_major() -> Result<u32, String> {
     Err("macOS is required".into())
-}
-
-const INDICATOR_FLAG: &str = "AX_TRANSPARENCY_INDICATOR";
-const INDICATOR_DOMAIN: &str = "/Library/Preferences/FeatureFlags/Domain/TCC";
-const INDICATOR_FOLDER: &str = "/Library/Preferences/FeatureFlags/Domain";
-
-fn indicator_available() -> bool {
-    Value::from_file("/System/Library/FeatureFlags/Domain/TCC.plist")
-        .ok()
-        .and_then(Value::into_dictionary)
-        .is_some_and(|flags| flags.contains_key(INDICATOR_FLAG))
-}
-
-fn indicator_commands() -> [String; 2] {
-    [
-        format!("/bin/mkdir -p {INDICATOR_FOLDER}"),
-        format!(
-            "/usr/bin/defaults write {INDICATOR_DOMAIN} {INDICATOR_FLAG} -dict Enabled -bool false"
-        ),
-    ]
-}
-
-pub(crate) fn indicator() -> Result<IndicatorStatus, String> {
-    let file = "/Library/Preferences/FeatureFlags/Domain/TCC.plist";
-    let override_state = match fs::File::open(file) {
-        Ok(file) => {
-            let values = Value::from_reader(file).map_err(|err| err.to_string())?;
-            values
-                .as_dictionary()
-                .and_then(|values| values.get(INDICATOR_FLAG))
-                .map(|value| {
-                    value
-                        .as_dictionary()
-                        .and_then(|flag| flag.get("Enabled"))
-                        .and_then(Value::as_boolean)
-                        .map(|enabled| {
-                            if enabled {
-                                IndicatorState::Shown
-                            } else {
-                                IndicatorState::Hidden
-                            }
-                        })
-                        .unwrap_or(IndicatorState::Unknown)
-                })
-                .unwrap_or(IndicatorState::System)
-        }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => IndicatorState::System,
-        Err(_) => IndicatorState::Unknown,
-    };
-    Ok(IndicatorStatus {
-        available: indicator_available(),
-        override_state,
-    })
-}
-
-pub(crate) fn indicator_commands_text() -> String {
-    indicator_commands()
-        .map(|line| format!("sudo {line}"))
-        .join(" &&\n")
-}
-
-pub(crate) fn hide_indicator() -> Result<IndicatorStatus, String> {
-    if !indicator_available() {
-        return Err("This macOS build does not expose the app control indicator flag".into());
-    }
-    let command = indicator_commands().join(" && ");
-    run_privileged(&command)?;
-    let current = indicator()?;
-    if current.override_state != IndicatorState::Hidden {
-        return Err("Unable to confirm the menu bar indicator override".into());
-    }
-    Ok(current)
 }
 
 #[cfg(test)]

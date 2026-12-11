@@ -76,19 +76,6 @@ pub enum BootAction {
     Mute,
 }
 
-/// Configured override state for the app control transparency indicator.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum IndicatorState {
-    /// No local override file or key; follows macOS default.
-    System,
-    /// Explicitly configured to show.
-    Shown,
-    /// Explicitly configured to hide.
-    Hidden,
-    /// Existing override file could not be interpreted.
-    Unknown,
-}
-
 /// Reported menu bar icon spacing state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum SpacingPreset {
@@ -424,15 +411,6 @@ pub struct BootOptions {
     pub auto: Option<u16>,
     /// Stored `StartupMute` byte, if set.
     pub mute: Option<u16>,
-}
-
-/// Transparency indicator override availability and current state.
-#[derive(Debug, Clone, JsObject)]
-pub struct IndicatorStatus {
-    /// Whether the current macOS build exposes `AX_TRANSPARENCY_INDICATOR`.
-    pub available: bool,
-    /// Current override state.
-    pub override_state: IndicatorState,
 }
 
 /// Current-host menu bar spacing values (`NSStatusItemSpacing`, `NSStatusItemSelectionPadding`).

@@ -25,10 +25,10 @@ use api::{
     boot,
     entity::{
         AccentColorInfo, AppDataLocation, AppDetails, BootAction, BootOptions, ChangeOutcome,
-        ChangePlan, CleaningStart, ExtractedIcon, FolderId, FolderInfo, IndicatorStatus,
-        LegacyPreferences, MenuBarSpacingStatus, ReleaseInfo, ScrollEdgeApp, ScrollEdgePreferences,
-        ScrollEdgeStyle, SensorSnapshot, SettingEdit, SettingField, SettingGroup, SpacingChoice,
-        SpacingHostValues, SystemInfo, TccService,
+        ChangePlan, CleaningStart, ExtractedIcon, FolderId, FolderInfo, LegacyPreferences,
+        MenuBarSpacingStatus, ReleaseInfo, ScrollEdgeApp, ScrollEdgePreferences, ScrollEdgeStyle,
+        SensorSnapshot, SettingEdit, SettingField, SettingGroup, SpacingChoice, SpacingHostValues,
+        SystemInfo, TccService,
     },
     menu_spacing, settings, system, tools, updater,
 };
@@ -297,21 +297,6 @@ impl Mac {
         let expected = byte(expected)?;
         let value = byte(value)?;
         work(move || boot::apply(action, expected, value)).await
-    }
-
-    /// Reads the current build and reported transparency-indicator override.
-    pub async fn indicator_status() -> Result<IndicatorStatus, String> {
-        work(tools::indicator).await
-    }
-
-    /// Returns the Terminal commands for the app control indicator override.
-    pub fn indicator_commands() -> String {
-        tools::indicator_commands_text()
-    }
-
-    /// Requests administrator authorization to hide the app control indicator.
-    pub async fn hide_indicator() -> Result<IndicatorStatus, String> {
-        work(tools::hide_indicator).await
     }
 
     /// Reads the menu bar spacing preferences for the current Mac.

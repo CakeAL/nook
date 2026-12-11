@@ -13,7 +13,8 @@
     "clipboard": true,
     "openUrl": {
       "schemes": [
-        "https"
+        "https",
+        "x-apple.systempreferences"
       ]
     },
     "application": true,
