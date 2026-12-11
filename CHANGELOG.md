@@ -1,8 +1,15 @@
 # Changelog
 
-## 未发布
+## [1.2.1] - 2026-12-11
+
+### Added
+
+- 外观页新增滚动边缘透明度设置，支持全局和按 App 调整，提供效果预览和终端指令。
+
+### Changed
 
 - 「菜单栏与隐私」提供「系统与App保护覆盖」设置入口。在 macOS 27.3 RC 及以上可按 App 关闭实时活动。
+- 升级至 Native Shell 0.9.0。
 
 ## [1.2.0] - 2026-12-02
 
@@ -48,6 +55,7 @@
 
 初始发布版本
 
+[1.2.1]: https://github.com/CakeAL/nook/releases/tag/v1.2.1
 [1.2.0]: https://github.com/CakeAL/nook/releases/tag/v1.2.0
 [1.1.0]: https://github.com/CakeAL/shell_assistant/releases/tag/v1.1.0
 [1.0.1]: https://github.com/CakeAL/shell_assistant/releases/tag/v1.0.1
